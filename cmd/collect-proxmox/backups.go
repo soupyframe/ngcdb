@@ -41,6 +41,7 @@ type vmRead struct {
 	node    string
 	pool    string
 	created int64 // Unix seconds; 0 if the config has no meta ctime
+	running bool
 }
 
 // splitIDs splits a comma-separated VMID list ("101,102").

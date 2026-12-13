@@ -116,6 +116,12 @@ func (p *Processor) Process(ctx context.Context, actor store.Actor, req ingest.R
 		// Pass 1: CIs and attributes. Pass 2: relationships, so an edge can
 		// point at a CI created later in the same request.
 		states := make([]itemState, len(req.Items))
+		// The item that wrote each CI so far: a second item matching the
+		// same CI fails instead of overwriting the first, so two sources
+		// of one identity (a VM restored beside its original, keeping its
+		// SMBIOS UUID and MAC) can't take turns writing the CI.
+		claimed := map[string]int{}
+		taken := claimedBy(claimed, req.Items)
 		var qaddrs *addressResolver // for conditional items, looked up once when first needed
 		for i, item := range req.Items {
 			var st itemState
@@ -137,7 +143,7 @@ func (p *Processor) Process(ctx context.Context, actor store.Actor, req ingest.R
 						return nil
 					}
 				}
-				st, err = applyItem(ctx, itx, actor, req.Mode, req.Scope, item, matched[i], &resp.Counts)
+				st, err = applyItem(ctx, itx, actor, req.Mode, req.Scope, item, matched[i], taken, &resp.Counts)
 				if err != nil {
 					return err
 				}
@@ -153,6 +159,9 @@ func (p *Processor) Process(ctx context.Context, actor store.Actor, req ingest.R
 				return itx.MarkPresent(ctx, actor.Source, scopeKey, st.ciID, runID)
 			})
 			if err == nil {
+				if st.ciID != "" {
+					claimed[st.ciID] = i
+				}
 				resp.Counts.PackagesAdded += pkgs.Added
 				resp.Counts.PackagesRemoved += pkgs.Removed
 			}
@@ -312,7 +321,10 @@ func identityLocks(ct schema.CIType, item ingest.Item) []store.IdentityLock {
 // reports are removed. matched is the CI lockNewIdentities found for the item,
 // if any; an item it found nothing for is identified again, since another
 // item or run may have created its CI since.
-func applyItem(ctx context.Context, tx *store.Store, actor store.Actor, mode string, scope map[string]string, item ingest.Item, matched string, counts *ingest.Counts) (itemState, error) {
+//
+// taken reports whether an earlier item of the request already wrote a CI;
+// an item matching one fails before writing anything.
+func applyItem(ctx context.Context, tx *store.Store, actor store.Actor, mode string, scope map[string]string, item ingest.Item, matched string, taken func(ciID string) error, counts *ingest.Counts) (itemState, error) {
 	if want, ok := scope["ci_type"]; ok && item.Type != want {
 		return itemState{}, schema.Problems{fmt.Sprintf("item type %q is outside scope ci_type %q", item.Type, want)}
 	}
@@ -333,6 +345,11 @@ func applyItem(ctx context.Context, tx *store.Store, actor store.Actor, mode str
 	if ciID == "" {
 		ciID, err = identify(ctx, tx, ct, item.Identity, item.Name)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return itemState{}, err
+		}
+	}
+	if ciID != "" {
+		if err := taken(ciID); err != nil {
 			return itemState{}, err
 		}
 	}
@@ -405,6 +422,19 @@ func applyItem(ctx context.Context, tx *store.Store, actor store.Actor, mode str
 		result = ingest.ResultUpdated
 	}
 	return itemState{ciID: ciID, result: result}, nil
+}
+
+// claimedBy returns applyItem's check against the CIs earlier items of the
+// request wrote (claimed: CI ID → item index).
+func claimedBy(claimed map[string]int, items []ingest.Item) func(string) error {
+	return func(ciID string) error {
+		j, ok := claimed[ciID]
+		if !ok {
+			return nil
+		}
+		return fmt.Errorf("%w: identity matches the same CI as item %d (%s %q), already written by this request: "+
+			"the two items share an identity value", store.ErrConflict, j, items[j].Type, items[j].Name)
+	}
 }
 
 // identify applies the type's ordered identity keys: the first key present

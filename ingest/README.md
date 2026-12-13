@@ -43,6 +43,10 @@ recorded as the source of every change. The body has:
   the type's `identity_keys` order), `observed` attribute values, and `relationships` to other
   CIs found by type and identity (they may be other items in the same request), by address, or
   by name.
+  Each item must be a CI of its own: an item whose identity matches a CI an earlier item of the
+  request already wrote fails (`conflict: identity matches the same CI as item N …`) and writes
+  nothing, so two machines sharing an identity value (a VM restored beside its original, with
+  the same SMBIOS UUID and MAC) can't take turns overwriting one CI.
 
 **Edge targets by address.** A sender that sees only the far end of a connection ("this process
 connects to 192.0.2.21:5432") names the target by `address`, and optionally `match`, instead

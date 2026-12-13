@@ -146,6 +146,38 @@ func TestSnapshotWithFailuresSkipsStale(t *testing.T) {
 	assert.Contains(t, resp.Errors[0].Details[0], "cpu_cores")
 }
 
+// Two items of one request matching the same CI (a VM restored beside its
+// original keeps its SMBIOS UUID) must not take turns writing it: the
+// second fails, and a run that sends them again changes nothing.
+func TestItemsSharingIdentityDontFlap(t *testing.T) {
+	st, p := setup(t)
+	ctx := context.Background()
+	scope := map[string]string{"cluster": "pve-dup"}
+	a := vm("app01", "dup-uuid", "n9", 2)
+	b := vm("app01", "dup-uuid", "n9", 4)
+	b.Identity["fqdn"] = j(`"app01-restored.example.local"`)
+	req := ingest.Request{Scope: scope, Items: []ingest.Item{node("hv-09", "n9"), a, b}}
+
+	resp, err := p.Process(ctx, collector, req)
+	require.NoError(t, err)
+	assert.Equal(t, 1, resp.Counts.Failed)
+	assert.True(t, resp.StaleSkipped)
+	require.Len(t, resp.Errors, 1)
+	assert.Equal(t, 2, resp.Errors[0].Index)
+	assert.Contains(t, resp.Errors[0].Error, `item 1 (vm "app01")`)
+	assert.Equal(t, ingest.ResultFailed, resp.Items[2].Result)
+	assert.Empty(t, resp.Items[2].CIID)
+
+	c, err := st.GetCI(ctx, resp.Items[1].CIID)
+	require.NoError(t, err)
+	assert.JSONEq(t, `2`, string(c.Attributes["vcpus"].Observed.Value), "the first item's values stay")
+
+	again, err := p.Process(ctx, collector, req)
+	require.NoError(t, err)
+	assert.Equal(t, 1, again.Counts.Failed)
+	assert.Zero(t, again.Counts.Updated, "nothing flips back and forth")
+}
+
 func TestEdgeMovesWithVM(t *testing.T) {
 	st, p := setup(t)
 	ctx := context.Background()

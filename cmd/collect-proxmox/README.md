@@ -32,6 +32,14 @@ collector stops seeing it as a hypervisor.
   [GPUs and passthrough](#gpus-and-passthrough)).
 - **VMIDs:** a VMID is only an attribute, never an identity, because it
   changes on restore.
+- **Shared identities:** a VM restored or cloned beside its original keeps
+  its SMBIOS UUID and MAC addresses unless asked otherwise (restore with
+  *Unique*). ngcdb then can't tell them apart: the server records the first
+  item that matches the CI and fails the others. So the collector sends the
+  one to keep first: the running copy, else the newest (by creation time),
+  else the lowest VMID, and warns naming the one kept and the others. Give the copies a new `smbios1` UUID and MAC to make each its
+  own CI. Copies in different clusters arrive in different runs and aren't
+  caught this way.
 - **Server identity:** the Proxmox API exposes no DMI UUID or serial, so
   nodes are matched by FQDN, the node name plus a domain: `domain=` if set,
   else the node's DNS search domain (`/etc/resolv.conf`, read through the
