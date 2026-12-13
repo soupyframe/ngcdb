@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Azure Service Bus: a namespace and the queues and topics
+# in it. A queue or topic is one type, servicebus_entity, with
+# entity_kind saying which (a variant is an attribute, not a type:
+# docs/modelling.md). It is in_namespace its namespace, so the namespace
+# failing takes it down. A topic's subscriptions are a list on the topic,
+# not CIs. Forwarding (a queue's or subscription's forwardTo) is a
+# depends_on edge to the entity it forwards to. What uses them depends_on
+# them: a Logic App (by the queue or topic its Service Bus actions name), a
+# Service Bus API connection and, with -app-settings, a function app (the
+# namespace its settings name). Message counts and sizes are not
+# collected: they change every run and are monitoring, not configuration.
+# Keys and connection strings are never read.
+kind: ci_type
+name: servicebus_namespace
+display_name: Service Bus namespace
+description: An Azure Service Bus namespace.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # A monitoring check that names the namespace by its host finds it.
+  x-ngcdb-name-keys: [name, hostname]
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, sku_name, status, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    sku_name:
+      type: string
+      description: The tier ("Basic", "Standard", "Premium"). Basic has no topics.
+      x-ngcdb-kinds: [observed]
+    sku_capacity:
+      type: integer
+      minimum: 0
+      description: Premium messaging units.
+      x-ngcdb-kinds: [observed]
+    hostname:
+      type: string
+      description: The namespace's host, "<name>.servicebus.windows.net".
+      x-ngcdb-kinds: [observed]
+    status:
+      type: string
+      description: Azure's status ("Active", "Disabled", …).
+      x-ngcdb-kinds: [observed]
+    zone_redundant:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    local_auth_disabled:
+      type: boolean
+      description: Whether shared access keys are turned off (Entra ID only).
+      x-ngcdb-kinds: [observed]
+    minimum_tls_version:
+      type: string
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+---
+kind: ci_type
+name: servicebus_entity
+display_name: Service Bus queue or topic
+description: A queue or topic in an Azure Service Bus namespace.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, entity_kind, placement, status, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    entity_kind:
+      type: string
+      enum: [queue, topic]
+      x-ngcdb-labels:
+        queue: Queue
+        topic: Topic
+      x-ngcdb-kinds: [observed]
+    status:
+      type: string
+      description: Azure's status ("Active", "Disabled", "SendDisabled", "ReceiveDisabled", …).
+      x-ngcdb-kinds: [observed]
+    max_size_mb:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    partitioned:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    requires_session:
+      type: boolean
+      description: A queue's sessions (a topic's are per subscription).
+      x-ngcdb-kinds: [observed]
+    duplicate_detection:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    max_delivery_count:
+      type: integer
+      minimum: 0
+      description: A queue's deliveries before a message is dead-lettered.
+      x-ngcdb-kinds: [observed]
+    dead_letter_on_expiry:
+      type: boolean
+      description: Whether a queue dead-letters expired messages.
+      x-ngcdb-kinds: [observed]
+    default_message_ttl:
+      type: string
+      description: The default time to live, as Azure writes it (an ISO 8601 duration, "P14D").
+      x-ngcdb-kinds: [observed]
+    subscriptions:
+      type: array
+      description: A topic's subscriptions. Where one forwards, the topic depends_on the entity it forwards to.
+      items:
+        type: object
+        x-ngcdb-columns: [name, status, requires_session, max_delivery_count]
+        properties:
+          name:
+            type: string
+          status:
+            type: string
+          requires_session:
+            type: boolean
+          max_delivery_count:
+            type: integer
+            minimum: 0
+          dead_letter_on_expiry:
+            type: boolean
+        additionalProperties: false
+      x-ngcdb-kinds: [observed]

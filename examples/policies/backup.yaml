@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Backup compliance for the infra schema pack's vm type, as
+# data: collect-proxmox reports, from the Proxmox Backup Server storages
+# and the cluster's backup jobs (source proxmox-backup), last_backup_at,
+# last_backup_verify, last_verified_backup_at and backup_scheduled on each
+# VM and used_percent on each datastore, and each VM's intended
+# backup_policy says what it should have. Set it on the VM (the CI list's
+# bulk edit sets many at once); policies read a CI's own attributes, not
+# config contexts. The policy names
+# below are examples. ngcdb holds policies (edit them on the web UI's
+# Compliance page); this file is a starter set. Load it with:
+#
+#   ngcdbctl policy apply examples/policies
+#   ngcdbctl policy report -exit-code
+#
+# A VM on "none-approved" matches no selector here, so it is never flagged
+# for missing backups. backup-scheduled catches a VM no job takes on the
+# day it is created (or excluded), before its last backup gets old.
+kind: policy
+name: backup-policy-set
+description: Every VM says what backups it should have (backup_policy), even if that is none-approved.
+type: vm
+require:
+  - intended.backup_policy:exists
+---
+kind: policy
+name: backup-daily
+description: VMs on a daily policy have a backup from the last 26 hours, and its verification did not fail.
+severity: high
+type: vm
+selector:
+  - intended.backup_policy:eq:daily-30d
+require:
+  - observed.last_backup_at:ge:now-26h
+  - observed.last_backup_verify:ne:failed
+---
+kind: policy
+name: backup-weekly
+description: VMs on a weekly policy have a backup from the last 8 days.
+severity: high
+type: vm
+selector:
+  - intended.backup_policy:eq:weekly-8w
+require:
+  - observed.last_backup_at:ge:now-8d
+---
+kind: policy
+name: backup-scheduled
+description: VMs that should be backed up are taken by an enabled scheduled backup job.
+severity: high
+type: vm
+selector:
+  - intended.backup_policy:ne:none-approved
+require:
+  - observed.backup_scheduled:eq:true
+---
+kind: policy
+name: backup-verified
+description: VMs on a daily policy have a backup that passed verification in the last 8 days (a restore would read it).
+type: vm
+selector:
+  - intended.backup_policy:eq:daily-30d
+require:
+  - observed.last_verified_backup_at:ge:now-8d
+---
+kind: policy
+name: backup-datastore-space
+description: Backup datastores have room for more backups (below 85% used).
+type: backup_datastore
+require:
+  - observed.used_percent:lt:85

@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A physical (bare-metal) server: one CI per machine, whatever runs on it. A
+# hypervisor host (for example a Proxmox VE node) is a server whose roles
+# include "hypervisor"; its hypervisor_* and cluster attributes are empty on
+# other servers. VMs run_on the server that hosts them.
+#
+# Identity: hardware identifiers first, then FQDN, then
+# the CI name as a last resort. The Proxmox VE API exposes no DMI UUID or
+# serial, so that collector matches on the FQDN (or the node name when no
+# domain is configured); a hardware source (Ansible facts, Redfish) can add
+# the serial and DMI UUID to the same CI.
+kind: ci_type
+name: server
+display_name: Server
+description: A physical server; hypervisor hosts have the role "hypervisor".
+identity_keys: [dmi_uuid, serial, fqdn, name]
+attribute_schema:
+  type: object
+  # Hosts in the Ansible inventory (GET /api/inventory).
+  x-ngcdb-inventory: true
+  # Source precedence for observed values (the hypervisor API first, then ngcdb-agent, then Ansible facts);
+  # sources not listed come after these. Rename to match your collectors' source names.
+  x-ngcdb-sources: [proxmox, agent, ansible-facts]
+  # The tiles under the name on a CI's page, in order.
+  x-ngcdb-facts: [environment, site, ip_addresses, observed]
+  properties:
+    fqdn:
+      type: string
+      description: Fully qualified domain name.
+      pattern: '^[A-Za-z0-9.-]+$'
+    dmi_uuid:
+      type: string
+      description: System UUID from DMI/SMBIOS.
+      x-ngcdb-kinds: [observed]
+    serial:
+      type: string
+      description: Chassis serial number.
+      x-ngcdb-kinds: [observed]
+    environment:
+      x-ngcdb-use: environment
+    role:
+      x-ngcdb-use: role
+      description: >-
+        What the server is for, one or more roles: [hypervisor] for a
+        virtualisation host, otherwise for example [db] or [monitoring_proxy,
+        docker_host, ntp]. A hypervisor collector observes [hypervisor], so
+        intended roles that leave it out show as drift; other roles don't.
+    site:
+      type: string
+      description: Data centre or site the server is in.
+    rack:
+      type: string
+      description: Rack and unit, for example "r12/u20".
+    vendor:
+      type: string
+      description: Hardware vendor.
+      x-ngcdb-kinds: [observed]
+    model:
+      type: string
+      description: Hardware model.
+      x-ngcdb-kinds: [observed]
+    warranty_end:
+      type: string
+      format: date
+      description: Last day of the hardware warranty or support contract.
+      x-ngcdb-kinds: [intended]
+    os:
+      type: string
+      description: Operating system installed on the server.
+    services:
+      x-ngcdb-use: host_services
+    gpus:
+      x-ngcdb-use: gpus
+    ip_addresses:
+      type: array
+      description: >-
+        Addresses configured on the server (not loopback or link-local), as
+        its agent sees them. They make it findable by address
+        (GET /api/resolve, edges to endpoints by address).
+      items:
+        type: string
+        anyOf: [{format: ipv4}, {format: ipv6}]
+      x-ngcdb-compare: set
+    agent_version:
+      type: string
+      description: >-
+        The ngcdb-agent version reporting this host, from the agent's
+        User-Agent (filled in by the server, old agents too). Filter with
+        observed.agent_version:lt:<release> to find hosts to update.
+      x-ngcdb-kinds: [observed]
+      x-ngcdb-compare: version
+      x-ngcdb-client-version: ngcdb-agent
+    kernel_version:
+      type: string
+      x-ngcdb-kinds: [observed]
+    cpu_model:
+      type: string
+      x-ngcdb-kinds: [observed]
+    cpu_cores:
+      type: integer
+      minimum: 1
+      description: Physical cores across all sockets.
+      x-ngcdb-kinds: [observed]
+    cpu_sockets:
+      type: integer
+      minimum: 1
+      x-ngcdb-kinds: [observed]
+    cpu_threads:
+      type: integer
+      minimum: 1
+      description: Logical CPUs (threads).
+      x-ngcdb-kinds: [observed]
+    memory_mb:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    cluster:
+      type: string
+      description: Hypervisor hosts only. Cluster the host belongs to.
+    hypervisor_version:
+      type: string
+      description: Hypervisor hosts only. Hypervisor software version, for example "pve-manager/8.2.4".
+      x-ngcdb-kinds: [observed]
+    hypervisor_status:
+      type: string
+      description: Hypervisor hosts only. The host's state as its hypervisor cluster reports it.
+      enum: [online, offline, unknown]
+      x-ngcdb-kinds: [observed]

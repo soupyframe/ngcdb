@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+argument_specs:
+  main:
+    short_description: Send host facts and the package inventory to ngcdb.
+    description:
+      - Run it in a play with fact gathering on. Each host becomes a C(vm) or C(server) item
+        (see the ngcdb.cmdb.ingest_item filter); the controller sends one request with every
+        host, then the packages in batches, with C(ngcdbctl ingest).
+    options:
+      ngcdb_url:
+        type: str
+        description: ngcdb server URL (default C(NGCDB_URL), else http://localhost:8080).
+      ngcdb_token:
+        type: str
+        description: API token with the write scope (default C(NGCDB_TOKEN)).
+      ngcdb_ctl:
+        type: str
+        default: ngcdbctl
+        description: Path of ngcdbctl on the controller.
+      ngcdb_facts_source:
+        type: str
+        default: ansible-facts
+        description: Ingest source name.
+      ngcdb_facts_scope:
+        type: dict
+        description: Snapshot scope; keep it stable between runs of the same playbook.
+      ngcdb_facts_packages:
+        type: bool
+        default: true
+        description: Gather and send the package inventory.
+      ngcdb_facts_batch_size:
+        type: int
+        default: 50
+        description: Hosts per package request.

@@ -1,0 +1,16 @@
+/bin/
+/web/node_modules/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+__pycache__/
+*.pyc
+.env
+deploy/.env
+deploy/collect-*.env
+
+# Local compose overrides: may contain real hostnames or tokens.
+docker-compose.override.yml
+

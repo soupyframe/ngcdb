@@ -1,0 +1,133 @@
+{
+  "start": [
+    {
+      "id": "d6ef3907-2322-4e03-8f20-18ffa2e4270b",
+      "type": "server",
+      "name": "hv-01",
+      "status": "active",
+      "owner": "team-platform"
+    }
+  ],
+  "impacted": [
+    {
+      "ci": {
+        "id": "8f300c29-0bf9-4ce8-a195-68744ae78a19",
+        "type": "vm",
+        "name": "app01",
+        "status": "active",
+        "owner": "team-platform"
+      },
+      "impact": "full",
+      "depth": 1,
+      "via": {
+        "relationship": "runs_on",
+        "ci": "d6ef3907-2322-4e03-8f20-18ffa2e4270b"
+      }
+    },
+    {
+      "ci": {
+        "id": "e3b73a8e-dbe3-4b30-85a5-99afa6ccd71b",
+        "type": "application",
+        "name": "billing-api",
+        "status": "active",
+        "owner": "team-billing"
+      },
+      "impact": "full",
+      "depth": 2,
+      "via": {
+        "relationship": "deployed_on",
+        "ci": "8f300c29-0bf9-4ce8-a195-68744ae78a19"
+      },
+      "groups": [
+        {
+          "relationship": "deployed_on",
+          "members": 1,
+          "down": 1
+        }
+      ]
+    },
+    {
+      "ci": {
+        "id": "6f10461d-a458-42cf-b5f7-a6b160ce6da2",
+        "type": "application",
+        "name": "payments-api",
+        "status": "active",
+        "owner": "team-payments"
+      },
+      "impact": "degraded",
+      "depth": 2,
+      "via": {
+        "relationship": "deployed_on",
+        "ci": "8f300c29-0bf9-4ce8-a195-68744ae78a19"
+      },
+      "groups": [
+        {
+          "relationship": "deployed_on",
+          "members": 2,
+          "down": 1
+        }
+      ]
+    },
+    {
+      "ci": {
+        "id": "f4969ae2-c29f-44f6-8db2-da860d3bfe18",
+        "type": "service",
+        "name": "billing",
+        "status": "active",
+        "owner": "team-billing"
+      },
+      "impact": "full",
+      "depth": 3,
+      "via": {
+        "relationship": "depends_on",
+        "ci": "e3b73a8e-dbe3-4b30-85a5-99afa6ccd71b"
+      }
+    },
+    {
+      "ci": {
+        "id": "4e97b2e5-36f1-423a-919b-ea62378ff72c",
+        "type": "service",
+        "name": "payments",
+        "status": "active",
+        "owner": "team-payments"
+      },
+      "impact": "degraded",
+      "depth": 3,
+      "via": {
+        "relationship": "depends_on",
+        "ci": "6f10461d-a458-42cf-b5f7-a6b160ce6da2"
+      }
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "full": 3,
+    "degraded": 2,
+    "already_down": 0,
+    "by_type": {
+      "application": 2,
+      "service": 2,
+      "vm": 1
+    },
+    "owners": [
+      "team-billing",
+      "team-payments",
+      "team-platform"
+    ],
+    "named": [
+      {
+        "id": "f4969ae2-c29f-44f6-8db2-da860d3bfe18",
+        "type": "service",
+        "name": "billing",
+        "impact": "full"
+      },
+      {
+        "id": "4e97b2e5-36f1-423a-919b-ea62378ff72c",
+        "type": "service",
+        "name": "payments",
+        "impact": "degraded"
+      }
+    ]
+  },
+  "assumed": []
+}

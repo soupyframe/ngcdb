@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+# ngcdb server and a token with the write scope (one per collector).
+ngcdb_url: "{{ lookup('ansible.builtin.env', 'NGCDB_URL') | default('http://localhost:8080', true) }}"
+ngcdb_token: "{{ lookup('ansible.builtin.env', 'NGCDB_TOKEN') }}"
+
+# ngcdbctl on the controller (it sends the requests).
+ngcdb_ctl: ngcdbctl
+
+# Ingest source name, recorded in change_log. Rank it in a type's
+# x-ngcdb-sources to say which collector wins for an attribute.
+ngcdb_facts_source: ansible-facts
+
+# What a full run covers. Hosts this source reported for the same scope but
+# missed by several runs in a row go stale, so keep it the same between runs
+# and use a different scope for each playbook that covers different hosts.
+# A run with --limit is sent as a delta instead and stales nothing.
+ngcdb_facts_scope:
+  inventory: default
+
+# Also send the package inventory (package_facts), in batches of hosts.
+ngcdb_facts_packages: true
+ngcdb_facts_batch_size: 50

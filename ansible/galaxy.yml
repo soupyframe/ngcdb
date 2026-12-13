@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+namespace: ngcdb
+name: cmdb
+version: 0.5.0
+readme: README.md
+authors:
+  - ngcdb contributors
+description: Ansible inventory, CI and package lookups, a facts and package collector, and the ngcdb-agent installer for the ngcdb CMDB.
+license:
+  - AGPL-3.0-only
+tags:
+  - inventory
+  - lookup
+  - cmdb
+  - packages
+# ansible.windows: the agent role's Windows tasks (over SSH or WinRM).
+dependencies:
+  ansible.windows: ">=2.0.0"
+repository: https://github.com/soupyframe/ngcdb
+issues: https://github.com/soupyframe/ngcdb/issues
+build_ignore:
+  - tests/output
+  - "*.tar.gz"
+  - .pytest_cache
+  - "**/__pycache__"

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A listening socket on a host: protocol and port, as ngcdb-agent sees it.
+# The agent reports one for every listener an application
+# exposes or a known host connects in to. It listens_on its host, and is
+# consumed_by the hosts that connect to it, and is exposed_by the
+# application of the same name as its process, where there is one.
+# Identified as "<host fqdn>/<protocol>/<port>". Shown as "TCP service"
+# since that is what most of them are; the type name stays endpoint.
+# It is not a service CI: those are what users see (docs/modelling.md).
+#
+# An agent sees only the far end's address of a connection, so an ingest
+# edge may name an endpoint by address and match {protocol, port} instead of
+# endpoint_ref: x-ngcdb-address-via says the endpoint is the one that
+# listens_on a CI using that address.
+#
+# A host has many of them, so x-ngcdb-detail folds them into the CI they
+# hang off in views that draw many CIs (the UI's What if graph).
+#
+# A closed port is a failure of the component that exposes it, on the host it
+# listens on, not of the host: x-ngcdb-failure counts it as that member of
+# the component's deployed_on group being down.
+kind: ci_type
+name: endpoint
+display_name: TCP service
+description: A port a process listens on, on a host, as the agent observes it.
+identity_keys: [endpoint_ref]
+attribute_schema:
+  type: object
+  x-ngcdb-address-via: listens_on
+  x-ngcdb-detail: true
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Details
+  x-ngcdb-failure: {of: exposed_by, on: listens_on}
+  properties:
+    endpoint_ref:
+      type: string
+      description: Host FQDN (or CI name), protocol and port, "db01.example.local/tcp/5432".
+      pattern: '^[^/\s]+/(tcp|tcp6|udp)/[0-9]{1,5}$'
+      x-ngcdb-kinds: [observed]
+    protocol:
+      type: string
+      enum: [tcp, tcp6, udp]
+      x-ngcdb-labels:
+        tcp: TCP
+        tcp6: TCP over IPv6
+        udp: UDP
+      x-ngcdb-kinds: [observed]
+    port:
+      type: integer
+      minimum: 0
+      maximum: 65535
+      x-ngcdb-kinds: [observed]
+    process_name:
+      type: string
+      description: The process listening, if the agent could see it.
+      x-ngcdb-kinds: [observed]
+    first_seen:
+      type: string
+      format: date-time
+      description: When a collector first saw the socket listening (ngcdb-agent doesn't send it).
+      x-ngcdb-kinds: [observed]

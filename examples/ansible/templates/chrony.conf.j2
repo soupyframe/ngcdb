@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+# {{ ansible_managed }} (ngcdb CI {{ ngcdb.id }})
+{% for server in ntp.servers %}
+server {{ server }}{{ ' iburst' if ntp.iburst | default(false) else '' }}
+{% endfor %}

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Endpoint protection on every machine, Linux and Windows, in one policy:
+# types covers VMs and servers, and require_any is a group of alternatives,
+# one of which must hold. The sensor is installed under a different name on
+# each OS: the rpm/deb package on Linux, the program's display name (as in
+# "Installed apps", which the agent reports) on Windows.
+#
+# Package names must match as installed, ignoring case. Check yours with
+#   curl -H "Authorization: Bearer $NGCDB_TOKEN" "$NGCDB_URL/api/v1/package-names?q=crowdstrike"
+# or on a host's Packages tab, and change the names below to your product's.
+kind: policy
+name: endpoint-protection
+description: Every active VM and server has the EDR sensor installed (Linux package or Windows program).
+severity: critical
+types: [server, vm]
+require_any:
+  - ['pkg.falcon-sensor:exists', 'pkg.CrowdStrike Windows Sensor:exists']

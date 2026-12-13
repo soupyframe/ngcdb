@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# An Azure SQL server: a logical server or a managed
+# instance, told apart by server_kind. Its databases are the infra pack's
+# generic database type, hosted_in it, so Azure and on-premises databases
+# are one list. Logins and passwords are never collected; whether Entra-only
+# authentication is enforced is, so a compliance policy can check it.
+kind: ci_type
+name: azure_sql_server
+display_name: Azure SQL server
+description: An Azure SQL logical server or SQL managed instance.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, server_kind, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    server_kind:
+      type: string
+      enum: [logical_server, managed_instance]
+      x-ngcdb-labels:
+        logical_server: Logical server
+        managed_instance: Managed instance
+      x-ngcdb-kinds: [observed]
+    fqdn:
+      type: string
+      description: The name clients connect to, for example "sql-shop.database.windows.net".
+      x-ngcdb-kinds: [observed]
+    version:
+      type: string
+      description: The SQL version a logical server reports ("12.0").
+      x-ngcdb-kinds: [observed]
+    state:
+      type: string
+      description: The server's state as Azure reports it ("Ready").
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+    minimal_tls_version:
+      type: string
+      x-ngcdb-kinds: [observed]
+    entra_only_auth:
+      type: boolean
+      description: Only Microsoft Entra logins may connect (no SQL logins).
+      x-ngcdb-kinds: [observed]
+    sku_name:
+      type: string
+      description: A managed instance's SKU, for example "GP_Gen5".
+      x-ngcdb-kinds: [observed]
+    vcores:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    storage_size_gb:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    license_type:
+      type: string
+      description: A managed instance's licence ("LicenseIncluded", "BasePrice" for Azure Hybrid Benefit).
+      x-ngcdb-kinds: [observed]
+    vnet_subnet_id:
+      type: string
+      description: A managed instance's subnet, its ARM ID lower-cased.
+      x-ngcdb-kinds: [observed]

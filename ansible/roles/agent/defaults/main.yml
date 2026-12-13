@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+# Where the binary comes from: "server" downloads the build the ngcdb
+# server holds for the host's platform (GET /api/v1/agent, checked against
+# the SHA-256 the server lists), so the agent is the server's release and
+# nothing is kept on the controller; "files" copies a release from
+# ngcdb_agent_files on the controller.
+ngcdb_agent_source: server
+# The release to install, such as 0.1.0: required with "files"; with
+# "server", optional, and the run fails if the server holds another.
+# ngcdb_agent_version:
+# Token to download builds with ("server"): any valid token. Leave it unset:
+# the role then uses NGCDB_TOKEN from the controller's environment, the read
+# token the inventory plugin uses already, else the enrolment token. Set it
+# only to download with another token; one left in Vault after a server
+# rebuild is refused (401) and wins over both.
+# ngcdb_agent_api_token:
+# Server the agent enrols with and reports to (required).
+# ngcdb_agent_url: https://ngcdb.example.local
+# Enrolment token (ngcdb token create -scopes enrol …); only needed on hosts
+# not enrolled yet. Keep it in Vault (or pass it with -e for one rollout)
+# and give it an expiry.
+# ngcdb_agent_enrol_token:
+
+# ("files") Controller folder with the release files: <dir>/v<version>/ holding
+# ngcdb-agent_v<version>_<os>_<arch>[.exe] and SHA256SUMS, as
+#   gh release download v0.1.0 -p 'ngcdb-agent_*' -p SHA256SUMS -D <dir>/v0.1.0
+ngcdb_agent_files: "{{ playbook_dir }}/files/ngcdb-agent"
+
+# Agent ID and CI type sent on enrolment; empty lets the agent decide
+# (its FQDN, else its name; vm or server by detection).
+ngcdb_agent_host: ""
+ngcdb_agent_type: ""
+
+# Try to enrol every host, even one whose config names this server: for a
+# server rebuilt at the same URL, whose old tokens are gone. A host the
+# server knows already is refused (409) and keeps its config.
+ngcdb_agent_reenrol: false
+# Manage the service (systemd unit, Windows service). False only for
+# hosts without systemd (a test container).
+ngcdb_agent_service: true
+
+ngcdb_agent_linux_bin: /usr/local/bin/ngcdb-agent
+ngcdb_agent_linux_config: /etc/ngcdb-agent/agent.json
+ngcdb_agent_windows_dir: 'C:\Program Files\ngcdb-agent'
+ngcdb_agent_windows_config: 'C:\ProgramData\ngcdb-agent\agent.json'
+
+# Internal: the download token and where it came from, for error messages.
+_ngcdb_agent_download_token: >-
+  {{ ngcdb_agent_api_token | default(lookup('ansible.builtin.env', 'NGCDB_TOKEN'), true)
+     | default(ngcdb_agent_enrol_token | default(''), true) }}
+_ngcdb_agent_download_token_from: >-
+  {{ 'ngcdb_agent_api_token' if ngcdb_agent_api_token | default('') | length
+     else 'NGCDB_TOKEN' if lookup('ansible.builtin.env', 'NGCDB_TOKEN') | length
+     else 'ngcdb_agent_enrol_token' }}

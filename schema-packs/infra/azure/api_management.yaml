@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Azure API Management: an instance, the gateway, and the
+# APIs published on it. An API is published_on its instance (the instance
+# failing takes it down) and depends_on its backend when collect-azure
+# finds it among what it collects: an App Service site by host name, or a
+# Logic App by its access endpoint. Its operations are not CIs, and
+# neither are products, subscriptions or keys; policies are not read.
+kind: ci_type
+name: api_management_service
+display_name: API Management
+description: An Azure API Management instance, the gateway APIs are published on.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # A monitoring check that names the gateway by a host name finds it.
+  x-ngcdb-name-keys: [name, hostnames]
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, sku_name, vnet_type, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    sku_name:
+      type: string
+      description: The tier ("Developer", "Basic", "Standard", "Premium", "Consumption", "BasicV2", …).
+      x-ngcdb-kinds: [observed]
+    sku_capacity:
+      type: integer
+      minimum: 0
+      description: Its units (scale).
+      x-ngcdb-kinds: [observed]
+    gateway_url:
+      type: string
+      x-ngcdb-kinds: [observed]
+    developer_portal_url:
+      type: string
+      x-ngcdb-kinds: [observed]
+    hostnames:
+      type: array
+      description: The gateway's host names, its own and its custom ones.
+      items:
+        type: string
+      x-ngcdb-compare: set
+    public_ip_addresses:
+      type: array
+      items:
+        type: string
+        format: ipv4
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    private_ip_addresses:
+      type: array
+      items:
+        type: string
+        format: ipv4
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    vnet_type:
+      type: string
+      enum: [none, external, internal]
+      x-ngcdb-labels:
+        none: No VNet
+        external: External VNet
+        internal: Internal VNet
+      x-ngcdb-kinds: [observed]
+    vnet_subnet_id:
+      type: string
+      description: The subnet it is injected into, lower-cased.
+      x-ngcdb-kinds: [observed]
+    platform_version:
+      type: string
+      description: The compute platform ("stv2", …).
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+    additional_locations:
+      type: array
+      description: The regions beyond its own it runs a gateway in (Premium).
+      items:
+        type: string
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+---
+kind: ci_type
+name: api_management_api
+display_name: API (API Management)
+description: An API published on an Azure API Management instance, its current revision.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # A monitoring check or a person may name it by its display name.
+  x-ngcdb-name-keys: [name, display_name]
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, placement, path, backend_url, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    display_name:
+      type: string
+      x-ngcdb-kinds: [observed]
+    path:
+      type: string
+      description: The path under the gateway's URL it is served at ("orders/v1").
+      x-ngcdb-kinds: [observed]
+    api_type:
+      type: string
+      enum: [http, soap, graphql, websocket, odata, grpc]
+      x-ngcdb-labels:
+        http: HTTP
+        soap: SOAP
+        graphql: GraphQL
+        websocket: WebSocket
+        odata: OData
+        grpc: gRPC
+      x-ngcdb-kinds: [observed]
+    protocols:
+      type: array
+      items:
+        type: string
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    api_version:
+      type: string
+      description: Its version in a version set ("v2"), if versioned.
+      x-ngcdb-kinds: [observed]
+    api_revision:
+      type: string
+      description: The current revision's number.
+      x-ngcdb-kinds: [observed]
+    subscription_required:
+      type: boolean
+      description: Whether callers need a subscription key.
+      x-ngcdb-kinds: [observed]
+    backend_url:
+      type: string
+      description: The backend it forwards to (its service URL), without query string. Unset when a policy sets the backend.
+      x-ngcdb-kinds: [observed]

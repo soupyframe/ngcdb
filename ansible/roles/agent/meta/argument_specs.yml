@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+argument_specs:
+  main:
+    short_description: Install, enrol and upgrade ngcdb-agent.
+    description:
+      - Downloads the agent build the ngcdb server holds for the host's platform (checked
+        against the SHA-256 the server lists), or copies a release from the controller (checked
+        against SHA256SUMS), enrols the host once with an enrolment token, and runs the agent as
+        a systemd unit or a Windows service. Re-running after the server (or the version) moved
+        on upgrades it; otherwise it changes nothing. Windows hosts are reached over SSH or
+        WinRM with the ansible.windows modules.
+    options:
+      ngcdb_agent_source:
+        type: str
+        default: server
+        choices: [server, files]
+        description:
+          - C(server) downloads the build the ngcdb server holds (C(GET /api/v1/agent)), so the
+            agent is the server's release and nothing is kept on the controller.
+          - C(files) copies a release from O(ngcdb_agent_files) on the controller.
+      ngcdb_agent_version:
+        type: str
+        description:
+          - Release to install, such as C(0.1.0) (a leading v is fine). Required with
+            O(ngcdb_agent_source=files).
+          - With O(ngcdb_agent_source=server), optional; the run fails if the server holds
+            another release.
+      ngcdb_agent_api_token:
+        type: str
+        description:
+          - Token the build is downloaded with (O(ngcdb_agent_source=server)); any valid token.
+          - Default C(NGCDB_TOKEN) from the controller's environment (the inventory plugin's
+            read token), else O(ngcdb_agent_enrol_token). Set it only to use another token.
+      ngcdb_agent_url:
+        type: str
+        required: true
+        description: ngcdb server URL the agent enrols with and reports to.
+      ngcdb_agent_enrol_token:
+        type: str
+        description: Enrolment token; needed only on hosts that are not enrolled yet.
+      ngcdb_agent_files:
+        type: path
+        default: "{{ playbook_dir }}/files/ngcdb-agent"
+        description: (O(ngcdb_agent_source=files)) Controller folder holding C(v<version>/) with the release binaries and SHA256SUMS.
+      ngcdb_agent_host:
+        type: str
+        default: ""
+        description: Agent ID to enrol as (default the host's FQDN, else its name).
+      ngcdb_agent_type:
+        type: str
+        default: ""
+        choices: ["", vm, server]
+        description: CI type to report instead of the detected one.
+      ngcdb_agent_reenrol:
+        type: bool
+        default: false
+        description:
+          - Try to enrol every host, even one whose config names this server, for a server
+            rebuilt at the same URL. A host the server knows already is refused and keeps its config.
+      ngcdb_agent_service:
+        type: bool
+        default: true
+        description: Manage the systemd unit or Windows service.
+      ngcdb_agent_linux_bin:
+        type: path
+        default: /usr/local/bin/ngcdb-agent
+        description: Binary path on Linux.
+      ngcdb_agent_linux_config:
+        type: path
+        default: /etc/ngcdb-agent/agent.json
+        description: Agent config (holds the host's token) on Linux.
+      ngcdb_agent_windows_dir:
+        type: str
+        default: 'C:\Program Files\ngcdb-agent'
+        description: Install folder on Windows.
+      ngcdb_agent_windows_config:
+        type: str
+        default: 'C:\ProgramData\ngcdb-agent\agent.json'
+        description: Agent config on Windows (the agent's default).

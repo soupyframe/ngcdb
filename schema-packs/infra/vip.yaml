@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A floating address clients connect to: an availability group listener, a
+# failover cluster's network name, a keepalived VIP (docs/modelling.md,
+# section 6). It is a CI, since clients depend on it and it can fail on its
+# own, but not a dependency on a node: it fronts the cluster or instance
+# behind it, routes_to a load balancer's backends, and is held_by whichever
+# node has it now (an observed edge, replaced on failover, with no impact;
+# no collector reports it yet).
+# One CI per address; the ports it serves are a list, and when one address
+# serves several unrelated things, routes_to says which (with the port).
+# The address has format ipv4/ipv6, so IPAM and GET /api/resolve find it.
+kind: ci_type
+name: vip
+display_name: Virtual address
+description: A floating IP address and name, held by one node of a cluster at a time.
+identity_keys: [address, dns_name]
+attribute_schema:
+  type: object
+  properties:
+    address:
+      type: string
+      description: The floating IP address.
+      anyOf:
+        - format: ipv4
+        - format: ipv6
+    dns_name:
+      type: string
+      description: The name clients connect to, for example ag-prod-listener.example.local.
+      format: hostname
+    ports:
+      type: array
+      description: The ports clients connect to.
+      items:
+        type: integer
+        minimum: 1
+        maximum: 65535
+      uniqueItems: true
+      x-ngcdb-compare: set
+    product:
+      type: string
+      description: What moves the address, for example mssql-availability-group or keepalived.
+      pattern: '^[a-z0-9][a-z0-9._-]{0,62}$'
+    environment:
+      x-ngcdb-use: environment

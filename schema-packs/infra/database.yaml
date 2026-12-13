@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# One database inside a database server: the unit a change, a restore or a
+# migration touches, and that a service needs (docs/modelling.md, section 6).
+# It is hosted_in the server instance (an application) or, in an Always On
+# availability group, the cluster that moves it; services depends_on it.
+# On premises they are created by hand until a database collector reads
+# them, which will report database_ref "<instance>/<database>"
+# ("mssql@sql01/Orders"), since a database name such as "master"
+# repeats on every instance. collect-azure reports Azure SQL and Cosmos DB
+# databases (hosted_in an azure_sql_server or a cosmosdb_account), found by
+# their ARM ID, with database_ref "<server or account host>/<database>".
+kind: ci_type
+name: database
+display_name: Database
+description: A database inside a database server instance or availability group.
+identity_keys: [database_ref, azure_resource_id]
+attribute_schema:
+  type: object
+  properties:
+    database_ref:
+      type: string
+      description: The instance or cluster and the database name as the server knows it, "mssql@sql01/Orders".
+      pattern: '^[^/\s]+/[^/]+$'
+      x-ngcdb-kinds: [observed]
+    db_name:
+      type: string
+      description: The database's name inside the server, if the CI is named otherwise.
+      maxLength: 128
+    product:
+      type: string
+      description: The database engine, for example mssql or postgresql.
+      pattern: '^[a-z0-9][a-z0-9._-]{0,62}$'
+    environment:
+      x-ngcdb-use: environment
+    size_mb:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    status:
+      type: string
+      description: The database's state as its server reports it ("Online").
+      x-ngcdb-kinds: [observed]
+    max_size_mb:
+      type: integer
+      minimum: 0
+      description: The most it may grow to.
+      x-ngcdb-kinds: [observed]
+    collation:
+      type: string
+      x-ngcdb-kinds: [observed]
+    # Azure databases (collect-azure); schema-packs/infra/azure
+    # holds the definitions.
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    sku_name:
+      type: string
+      description: An Azure SQL database's SKU, for example "GP_S_Gen5_2" or "ElasticPool".
+      x-ngcdb-kinds: [observed]
+    sku_tier:
+      type: string
+      x-ngcdb-kinds: [observed]
+    elastic_pool:
+      type: string
+      description: The elastic pool an Azure SQL database is in, by name.
+      x-ngcdb-kinds: [observed]
+    zone_redundant:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    backup_redundancy:
+      type: string
+      description: An Azure SQL database's backup storage redundancy ("Geo", "Zone", "Local").
+      x-ngcdb-kinds: [observed]

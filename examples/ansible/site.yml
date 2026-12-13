@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Renders each host's configuration from ngcdb variables. There is no
+# host_vars or group_vars directory: everything comes from config contexts
+# and intended attributes through the ngcdb.cmdb.inventory plugin.
+- name: Render base configuration
+  hosts: all
+  gather_facts: false
+  vars:
+    out_dir: "{{ playbook_dir }}/out/{{ inventory_hostname }}"
+  tasks:
+    - name: Check the variables came from ngcdb
+      ansible.builtin.assert:
+        that:
+          - ngcdb.id is defined
+          - ntp.servers | length > 0
+          - log_level is defined
+        quiet: true
+
+    - name: Create the output directory
+      ansible.builtin.file:
+        path: "{{ out_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Render chrony.conf, motd and sshd settings
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ out_dir }}/{{ item }}"
+        mode: "0644"
+      loop: [chrony.conf, motd, sshd_config.d-ngcdb.conf]
+
+- name: Render web servers
+  hosts: role_web
+  gather_facts: false
+  tasks:
+    - name: Render nginx.conf
+      ansible.builtin.template:
+        src: nginx.conf.j2
+        dest: "{{ playbook_dir }}/out/{{ inventory_hostname }}/nginx.conf"
+        mode: "0644"
+
+- name: Render database servers
+  hosts: role_db
+  gather_facts: false
+  tasks:
+    - name: Render postgresql.conf
+      ansible.builtin.template:
+        src: postgresql.conf.j2
+        dest: "{{ playbook_dir }}/out/{{ inventory_hostname }}/postgresql.conf"
+        mode: "0644"

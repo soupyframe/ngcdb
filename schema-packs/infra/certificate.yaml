@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A managed TLS certificate: an ordinary CI type, here as the
+# example of adding a type with no code. People or GitOps declare what should
+# exist: the domains, the ACME challenge and the environment (which picks the
+# ACME production or staging endpoint). Where it is deployed is not an
+# attribute: each host or VM that serves it has a secured_by edge to it, with
+# the port as an edge attribute (relationships.yaml). An Ansible
+# role outside this repo reads these CIs and runs issuance and renewal. ngcdb
+# has no scanner and keeps no observed certificate state: certificate
+# monitoring stays in Zabbix.
+kind: ci_type
+name: certificate
+display_name: TLS certificate
+description: A TLS certificate managed by the ACME pipeline.
+identity_keys: [name]
+attribute_schema:
+  type: object
+  $defs:
+    hostname:
+      type: string
+      pattern: '^(\*\.)?([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+$'
+  properties:
+    domains:
+      type: array
+      description: Names the certificate must cover.
+      minItems: 1
+      items: {$ref: '#/$defs/hostname'}
+      x-ngcdb-kinds: [intended]
+    challenge:
+      type: string
+      enum: [http-01, dns-01, tls-alpn-01]
+      x-ngcdb-kinds: [intended]
+    environment:
+      x-ngcdb-use: environment
+      description: Production certificates come from the ACME production endpoint; others from staging.
+      x-ngcdb-kinds: [intended]

@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+# {{ ansible_managed }}
+worker_processes {{ nginx.worker_processes }};
+events {}
+http {
+  server {
+    server_name {{ fqdn | default(inventory_hostname) }};
+{% for port in nginx.listen %}
+    listen {{ port }};
+{% endfor %}
+  }
+}

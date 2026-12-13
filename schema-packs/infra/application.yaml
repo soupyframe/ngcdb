@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A component: one part of a service, deployed on one or more hosts, that
+# other things depend on (a web app, an order service, a
+# database instance, a load balancer pair). Shown as "Component"; the type
+# name stays application, which collectors and existing data use.
+#
+# A component has no version of its own: what gets upgraded is the
+# software on its hosts, which the agent reports as packages, and each
+# Windows service names the package it belongs to. The component's page
+# shows the running versions on every host it is deployed on; a compliance
+# policy (pkg.<package>:ge:<version> on the hosts) states the target.
+#
+# The agent knows a component only by its process names, so an ingest edge
+# may name one by name (exposed_by from an endpoint). x-ngcdb-name-keys says
+# the name may be the component's own or one of its processes, so a
+# component named for its purpose (Order Service, haproxy-shop)
+# lists the process names it runs as. x-ngcdb-placed-via says that of
+# several components known by that name, the one deployed_on the
+# endpoint's host is meant.
+#
+# A monitoring system that reports a stopped service names it as the host
+# does (a Windows service name, a systemd unit), so a component lists those
+# under services: the report is then that component being down on that one
+# host, a member of its deployed_on group.
+#
+# The agent keeps each placement a person declared: it sends deployed_on
+# from the component known by each service's name or process, and the
+# server writes it only for a component already placed (intended) on that
+# host. A service no component claims is proposed in the UI (GET
+# /api/proposals): from services, a name key the host types have as a list
+# of objects.
+kind: ci_type
+name: application
+display_name: Component
+description: A part of a service, deployed on hosts; its software and versions are the packages on those hosts.
+identity_keys: [name]
+attribute_schema:
+  type: object
+  x-ngcdb-placed-via: deployed_on
+  x-ngcdb-name-keys: [name, processes, services]
+  # The tiles under the name on a CI's page, in order.
+  x-ngcdb-facts: [environment, placement, product, url]
+  properties:
+    product:
+      type: string
+      description: >-
+        Optional. The software as its vendor names it, for example
+        PostgreSQL, nginx or haproxy. Leave it empty if the name
+        already says it.
+      minLength: 1
+      maxLength: 255
+    environment:
+      x-ngcdb-use: environment
+    url:
+      type: string
+      format: uri
+      description: Where people or other systems reach it, if it has one.
+    listen_ports:
+      type: array
+      items:
+        type: integer
+        minimum: 1
+        maximum: 65535
+      uniqueItems: true
+      x-ngcdb-compare: set
+    processes:
+      type: array
+      description: >-
+        Process names it runs as, without .exe (sqlservr, haproxy), when they
+        differ from its name. The agent links a port held by one of them to
+        this component (exposed_by).
+      items:
+        type: string
+        minLength: 1
+        maxLength: 255
+      uniqueItems: true
+      x-ngcdb-compare: set
+    services:
+      type: array
+      description: >-
+        Names of the services it runs as on its hosts, as the host's services
+        list has them (MSSQLSERVER, nginx.service). Monitoring that reports one
+        of them stopped on a host takes this component down on that host.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 255
+      uniqueItems: true
+      x-ngcdb-compare: set

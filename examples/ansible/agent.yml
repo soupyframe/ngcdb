@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Installs or upgrades ngcdb-agent on every host in the "agents" group,
+# Linux and Windows alike (Windows over SSH or WinRM with ansible.windows).
+# Each host downloads the build the ngcdb server holds, so the agent follows
+# the server's release and nothing is kept here:
+#
+#   export NGCDB_TOKEN=...   # a read token: the inventory and the download use it
+#   ansible-playbook -i inventory.ngcdb.yml -e @secrets.yml --ask-vault-pass agent.yml
+#
+# (With ngcdb_agent_source: files it copies a release from files/ngcdb-agent
+# instead: gh release download v0.1.0 -p 'ngcdb-agent_*' -p SHA256SUMS -D
+# files/ngcdb-agent/v0.1.0, and -e ngcdb_agent_version=0.1.0.)
+#
+# ngcdb_agent_enrol_token comes from Vault (ngcdb token create -name agent-enrol-<date>
+# -scopes enrol -source agent -types vm,server,endpoint,container,management_controller -expires 72h);
+# hosts already enrolled don't need it. Don't put ngcdb_agent_api_token there:
+# NGCDB_TOKEN is the download token, and a stale one in Vault would win. Windows hosts need become: false and their
+# connection settings (ansible_shell_type: powershell for SSH) from a config
+# context (ansible/README.md, "Connection variables").
+- name: ngcdb-agent
+  hosts: agents
+  become: "{{ ansible_os_family | default('') != 'Windows' }}"
+  gather_facts: true
+  vars:
+    ngcdb_agent_url: https://ngcdb.example.local
+  roles:
+    - ngcdb.cmdb.agent

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/soupyframe/ngcdb/ingest/schema/response.schema.json",
+  "title": "ngcdb ingest response",
+  "description": "Body of a 200 response to POST /api/ingest/{source}. Partial failure is still a 200: check counts.failed and errors. A request rejected as a whole gets 4xx with the API error envelope {\"error\": \"...\", \"details\": [...]}. The run is also listed at GET /api/ingest-runs/{run_id}. New fields may be added. Go types: github.com/soupyframe/ngcdb/ingest.Response.",
+  "type": "object",
+  "required": ["run_id", "source", "mode", "counts", "items", "errors"],
+  "properties": {
+    "run_id": { "type": "string", "format": "uuid" },
+    "source": { "type": "string" },
+    "mode": { "enum": ["snapshot", "delta"] },
+    "counts": {
+      "type": "object",
+      "required": ["received", "created", "updated", "unchanged", "failed", "revived", "stale",
+                   "relationships_created", "relationships_updated", "relationships_deleted"],
+      "properties": {
+        "received": { "$ref": "#/$defs/count" },
+        "created": { "$ref": "#/$defs/count" },
+        "updated": { "$ref": "#/$defs/count" },
+        "unchanged": { "$ref": "#/$defs/count" },
+        "failed": { "$ref": "#/$defs/count" },
+        "skipped": { "$ref": "#/$defs/count", "description": "Conditional items (when_linked) none of whose edges resolved (added in this version of the contract; older servers leave it out)." },
+        "revived": { "$ref": "#/$defs/count", "description": "Stale or retired CIs seen again and set back to active." },
+        "stale": { "$ref": "#/$defs/count", "description": "CIs this run marked stale (snapshots only)." },
+        "relationships_created": { "$ref": "#/$defs/count" },
+        "relationships_updated": { "$ref": "#/$defs/count" },
+        "relationships_deleted": { "$ref": "#/$defs/count" },
+        "relationships_unresolved": { "$ref": "#/$defs/count", "description": "Edges given by address that found no single target (added in this version of the contract; older servers leave it out)." },
+        "packages_added": { "$ref": "#/$defs/count", "description": "Package installs added (added in this version of the contract; older servers leave it out)." },
+        "packages_removed": { "$ref": "#/$defs/count", "description": "Package installs removed (likewise)." }
+      }
+    },
+    "items": {
+      "description": "One result per request item, in request order.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["index", "result"],
+        "properties": {
+          "index": { "$ref": "#/$defs/count", "description": "Position of the item in the request." },
+          "ci_id": { "type": "string", "format": "uuid" },
+          "result": { "enum": ["created", "updated", "unchanged", "failed", "skipped"] }
+        }
+      }
+    },
+    "stale_skipped": {
+      "description": "True when a snapshot had failed items, so stale marking was skipped.",
+      "type": "boolean"
+    },
+    "errors": {
+      "description": "Why items failed, and (with edge set) relationships that could not be written; an edge error does not fail its item.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["index", "error"],
+        "properties": {
+          "index": { "$ref": "#/$defs/count" },
+          "edge": { "$ref": "#/$defs/count", "description": "Position of the edge in the item's relationships." },
+          "error": { "type": "string" },
+          "details": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "unresolved": {
+      "description": "Edges given by address or name that found no single target: unknown dependencies, for review. Not errors; the edge is not written. Absent when there are none.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["index", "edge", "relationship", "reason"],
+        "properties": {
+          "index": { "$ref": "#/$defs/count" },
+          "edge": { "$ref": "#/$defs/count" },
+          "relationship": { "type": "string" },
+          "type": { "type": "string", "description": "The target CI type, if the edge named one." },
+          "address": { "type": "string", "description": "The target's address, for an edge by address." },
+          "name": { "type": "string", "description": "The target's name, for an edge by name (added in this version of the contract)." },
+          "match": { "type": "object" },
+          "reason": {
+            "description": "By address: no_ci: no CI uses the address; no_target: CIs use it, but none has a matching target (nothing listens there); ambiguous: more than one target matches. By name: no_target: CIs have the name, but match rules them out or they are placed elsewhere; ambiguous: more than one fits.",
+            "enum": ["no_ci", "no_target", "ambiguous"]
+          },
+          "candidates": {
+            "description": "The CIs that use the address, or (ambiguous, or by name) the targets that matched, as type/name.",
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+kind: config_context
+name: env-prod
+scope_kind: environment
+scope_value: prod
+data:
+  ntp:
+    servers: [ntp-prod1.example.local, ntp-prod2.example.local]
+  log_level: warn
+  backup:
+    enabled: true
+    schedule: "02:00"
+---
+kind: config_context
+name: env-dev
+scope_kind: environment
+scope_value: dev
+data:
+  log_level: debug
+  backup:
+    enabled: false

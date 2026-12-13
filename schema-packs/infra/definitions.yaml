@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Shared definitions for the infra pack. A property uses one with
+# `x-ngcdb-use: <name>`; ngcdbctl schema apply copies the definition into
+# each type, laying the property's own keywords (a description, say) over it.
+# A deployment that needs other values keeps its own copy of this file in its
+# private repo and applies that instead.
+kind: definitions
+definitions:
+  environment:
+    type: string
+    enum: [prod, staging, dev, lab]
+    x-ngcdb-labels:
+      prod: Production
+      staging: Staging
+      dev: Development
+      lab: Lab
+  # The roles a host can have. These are generic examples: a deployment
+  # lists its own (each value is an Ansible group name, role_<value>).
+  role_name:
+    type: string
+    enum: [web, db, hypervisor, backup, docker_host, dns, ntp, monitoring, monitoring_proxy, load_balancer, jump_host]
+    x-ngcdb-labels:
+      web: Web server
+      db: Database
+      hypervisor: Hypervisor
+      backup: Backup
+      docker_host: Docker host
+      dns: DNS
+      ntp: Time synchronisation
+      monitoring: Monitoring
+      monitoring_proxy: Monitoring proxy
+      load_balancer: Load balancer
+      jump_host: Jump host
+  # What a host is for: one or more roles. Config contexts with a role scope
+  # match a host holding that role, and the inventory puts it in role_<value>
+  # for each. Drift only flags a role a collector observes that is not
+  # intended (covers): a collector usually sees one role (hypervisor) while
+  # the host has others.
+  role:
+    type: array
+    description: What the host is for, for example [web] or [monitoring_proxy, docker_host, ntp].
+    items:
+      x-ngcdb-use: role_name
+    uniqueItems: true
+    x-ngcdb-compare: covers
+  # Services installed on a host other than the operating system's own, as
+  # ngcdb-agent reads them (Windows services, systemd units). Creating an application in
+  # the UI offers them for the host it runs on: the display name becomes
+  # the application's name, the process its processes, and keys named
+  # like the application's fields (listen_ports, product) fill those.
+  host_services:
+    type: array
+    description: >-
+      Services installed on the host, other than the operating system's
+      own, as its agent sees them. Offered when an application is created
+      on this host.
+    x-ngcdb-kinds: [observed]
+    items:
+      type: object
+      additionalProperties: false
+      required: [name]
+      x-ngcdb-columns: [display_name, process, listen_ports, package, version, state, start, name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        display_name:
+          type: string
+        process:
+          type: string
+          description: >-
+            The process name: on Windows the executable without .exe, on
+            Linux the main process's name as endpoints show it.
+        # Keys named like an application's fill that field when the
+        # service is picked: listen_ports, product, version.
+        listen_ports:
+          type: array
+          description: TCP ports the service's process listens on.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        product:
+          type: string
+          description: ProductName from the executable's version information (Windows).
+        version:
+          type: string
+          description: >-
+            ProductVersion from the executable's version information on
+            Windows; on Linux the version of the package.
+        file_version:
+          type: string
+          description: >-
+            The executable's own file version; a hotfix that replaces the file
+            moves it while the product and package versions stay.
+        package:
+          type: string
+          description: >-
+            The installed program (one of the host's packages) the executable
+            belongs to. Windows: the product Windows Installer records as
+            installing it, else the program whose folder holds it, else the
+            one named like the service. Linux: the package that owns the
+            running program (dpkg-query -S, rpm -qf). A component's running
+            version is its version.
+        state:
+          type: string
+        start:
+          type: string
+  # GPUs in a host, one entry per card (a host may have several), as its
+  # agent reads them (Linux: PCI devices in sysfs and nvidia-smi; Windows:
+  # the display adapters Windows has and nvidia-smi) or, for a Proxmox
+  # node without an agent, the node's PCI list. Display adapters of a
+  # server's management controller and of hypervisors (an ASPEED BMC, a
+  # VM's emulated VGA) are left out. In a VM it is what the guest sees: a
+  # passed-through card, under the guest's own PCI address.
+  gpus:
+    type: array
+    description: >-
+      GPUs in the host, one entry per card, as its agent sees them (or the
+      hypervisor, for a node without an agent).
+    x-ngcdb-kinds: [observed]
+    # The agent reads drivers, memory and serials; Proxmox only the PCI list.
+    x-ngcdb-sources: [agent, proxmox, ansible-facts]
+    items:
+      type: object
+      additionalProperties: false
+      x-ngcdb-columns: [model, pci_address, memory_mb, driver_version, serial]
+      properties:
+        vendor:
+          type: string
+          description: NVIDIA, AMD, Intel, or the PCI vendor name.
+        model:
+          type: string
+          description: The card's name, for example "NVIDIA RTX A4000".
+        pci_address:
+          type: string
+          description: >-
+            Where the card sits on the host's PCI bus, domain:bus:device.function
+            ("0000:01:00.0"). A VM's passthrough names the node's card by it.
+          pattern: '^[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$'
+        pci_id:
+          type: string
+          description: PCI vendor and device ID, "10de:24b0".
+          pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'
+        memory_mb:
+          type: integer
+          minimum: 0
+        driver:
+          type: string
+          description: The kernel driver bound to it (Linux), for example nvidia, amdgpu or vfio-pci.
+        driver_version:
+          type: string
+        serial:
+          type: string
+          description: The board serial (NVIDIA cards, from nvidia-smi).
+        uuid:
+          type: string
+          description: The GPU UUID nvidia-smi reports ("GPU-…").
+        mdev:
+          type: boolean
+          description: Can be split into mediated devices (vGPU), as Proxmox reports.

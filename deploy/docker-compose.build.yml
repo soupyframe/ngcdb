@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# For development: builds the server image (ngcdb:dev) from this checkout
+# instead of using a release. From the repo root:
+#   cp deploy/.env.example deploy/.env   # then set real secrets
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml up -d --build
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ngcdb:dev
+    # To apply YAML edits without rebuilding the image:
+    # volumes:
+    #   - ../schema-packs:/schema-packs:ro

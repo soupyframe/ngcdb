@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Microsoft Entra ID service principals (the infra pack's service_principal
+# type, from collect-azure -entra). Like a certificate, an expiring secret
+# or certificate is a policy, not code
+# (docs/requirements/azure-service-principals.md, R3).
+#
+# Expiry: credential_expires_at is when the soonest credential still valid
+# runs out (the latest one if all have), so an old secret left behind
+# after a rotation doesn't fail it. The selector leaves out disabled
+# principals and those with no credentials (they sign in some other way).
+# Impact tells you what breaks: GET /api/impact?ci=<principal>, once
+# people have declared what depends_on it.
+#
+# Dependants: a principal nothing is declared to depend on can't show
+# impact. Low severity: a nudge to declare the edge, or to retire it.
+#
+#   ngcdbctl policy apply examples/policies
+#   ngcdbctl policy report -min-severity high -exit-code
+kind: policy
+name: service-principal-credentials
+description: Every enabled service principal's credentials are valid for at least 30 more days.
+severity: high
+type: service_principal
+selector:
+  - observed.account_enabled:eq:true
+  - observed.credential_expires_at:exists
+require:
+  - observed.credential_expires_at:ge:now+30d
+---
+kind: policy
+name: service-principal-has-dependants
+description: Something is declared to depend on every enabled service principal, so impact knows what breaks.
+severity: low
+type: service_principal
+selector:
+  - observed.account_enabled:eq:true
+require:
+  - rel.depended_on_by:exists

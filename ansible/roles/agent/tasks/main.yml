@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+- name: Check the required variables
+  ansible.builtin.assert:
+    that:
+      - ngcdb_agent_source in ['server', 'files']
+      - ngcdb_agent_url is defined and ngcdb_agent_url is match('https?://')
+      - ngcdb_agent_source == 'server' or (ngcdb_agent_version is defined and ngcdb_agent_version | string | length > 0)
+    fail_msg: >-
+      set ngcdb_agent_url (http:// or https://), ngcdb_agent_source to server or files,
+      and with files ngcdb_agent_version
+    quiet: true
+
+- name: Read the OS and architecture
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.os_family is not defined or ansible_facts.architecture is not defined
+
+- name: Work out the host's platform
+  ansible.builtin.set_fact:
+    ngcdb_agent_os: "{{ 'windows' if ansible_facts.os_family == 'Windows' else 'linux' }}"
+    ngcdb_agent_arch: >-
+      {{ {'x86_64': 'amd64', 'amd64': 'amd64', '64-bit': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}
+         [ansible_facts.architecture | string] | default('unsupported-' ~ ansible_facts.architecture) }}
+
+- name: Find the build on the server
+  ansible.builtin.include_tasks: source_server.yml
+  when: ngcdb_agent_source == 'server'
+
+- name: Find the release on the controller
+  ansible.builtin.include_tasks: source_files.yml
+  when: ngcdb_agent_source == 'files'
+
+- name: Install on Linux
+  ansible.builtin.include_tasks: linux.yml
+  when: ngcdb_agent_os == 'linux'
+
+- name: Install on Windows
+  ansible.builtin.include_tasks: windows.yml
+  when: ngcdb_agent_os == 'windows'

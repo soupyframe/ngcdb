@@ -1,0 +1,6 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{{ motd }}
+host: {{ inventory_hostname }} ({{ ngcdb.type }}, {{ ngcdb_environment | default('no environment') }})
+role: {{ role | default('none') }}
+log level: {{ log_level }}
+backup: {{ 'enabled at ' ~ backup.schedule if backup.enabled | default(false) else 'disabled' }}

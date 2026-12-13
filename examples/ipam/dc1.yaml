@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# VLANs, prefixes and ranges for an example site, dc1: a starter set to import.
+# ngcdb holds them (edit them in the UI); `ngcdbctl ipam export` prints
+# them back as YAML. Address records are not here: they are
+# allocations, made through the API (POST /api/prefixes/{id}/allocate) or
+# the UI. Apply with:
+#
+#   ngcdbctl ipam diff examples/ipam
+#   ngcdbctl ipam apply examples/ipam
+#
+# A VLAN is identified by (site, vid), a prefix by its CIDR and a range by
+# its first and last address. A prefix names its VLAN by vid, on the
+# prefix's own site unless vlan_site says otherwise; its gateway is never
+# handed out. A prefix's status defaults to active, a range's to reserved
+# (or dhcp for a DHCP pool); a range's addresses are never handed out.
+kind: ipam
+vlans:
+  - vid: 100
+    name: servers
+    site: dc1
+  - vid: 200
+    name: management
+    site: dc1
+    description: out-of-band management
+prefixes:
+  - prefix: 192.0.2.0/24
+    site: dc1
+    vlan: 100
+    name: servers
+    gateway: 192.0.2.1
+    owner: team-infra
+  - prefix: 192.0.2.0/28
+    site: dc1
+    vlan: 100
+    description: infrastructure (gateways, DNS, NTP)
+  - prefix: 198.51.100.0/24
+    site: dc1
+    vlan: 200
+    description: management
+  - prefix: 2001:db8:100::/64
+    site: dc1
+    vlan: 100
+    description: servers, IPv6
+  - prefix: 203.0.113.0/24
+    status: reserved
+    description: kept for a second site
+ranges:
+  - start: 192.0.2.200
+    end: 192.0.2.249
+    status: dhcp
+    name: DHCP pool
+  - start: 198.51.100.240
+    end: 198.51.100.254
+    description: spare management ports

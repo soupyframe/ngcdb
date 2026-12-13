@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Defaults for every host.
+kind: config_context
+name: global-base
+description: Defaults for every managed host.
+scope_kind: global
+data:
+  # The example renders files on the control node instead of logging in.
+  ansible_connection: local
+  ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  timezone: UTC
+  ntp:
+    servers: [ntp1.example.local, ntp2.example.local]
+    iburst: true
+  motd: This host is managed by Ansible with variables from ngcdb.
+  sshd:
+    permit_root_login: false
+    password_authentication: false

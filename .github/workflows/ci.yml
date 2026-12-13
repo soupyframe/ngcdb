@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The checks CONTRIBUTING.md lists, on every pull request and on master:
+# formatting, licence headers, vet (with and without the integration tag),
+# unit tests (which also load every schema pack), integration tests against
+# PostgreSQL in testcontainers, and the Ansible collection's unit tests.
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go (fmt, vet, unit tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "gofmt needed on:"; echo "$out"; exit 1; fi
+      - name: licence headers
+        # AGPL-3.0-only everywhere but the public ingest and impact packages,
+        # which stay Apache-2.0 so collectors and integrations elsewhere can
+        # import them.
+        run: |
+          bad=0
+          want() { case "$1" in ingest/*|impact/*) echo Apache-2.0 ;; *) echo AGPL-3.0-only ;; esac; }
+          for f in $(git ls-files '*.go' '*.ts' '*.tsx' 'ui/react/*.js'); do
+            [ "$(head -n1 "$f")" = "// SPDX-License-Identifier: $(want "$f")" ] || { echo "$f"; bad=1; }
+          done
+          for f in $(git ls-files '*.sql'); do
+            [ "$(head -n1 "$f")" = "-- SPDX-License-Identifier: $(want "$f")" ] || { echo "$f"; bad=1; }
+          done
+          for f in $(git ls-files '*.yaml' '*.yml' '*.sh' '*.py'); do
+            head -n3 "$f" | grep -q "SPDX-License-Identifier: $(want "$f")" || { echo "$f"; bad=1; }
+          done
+          if [ "$bad" != 0 ]; then echo "files above lack the right SPDX header"; exit 1; fi
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go vet -tags=integration ./...
+      - name: vet the Windows build of ngcdb-agent
+        run: GOOS=windows go vet -tags=integration ./cmd/ngcdb-agent/
+      - run: go test ./...
+
+  web:
+    name: web (React UI builds to the committed bundle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: committed bundle matches the sources
+        run: |
+          git diff --exit-code -- ui/react || { echo "run 'npm run build' in web/ and commit ui/react"; exit 1; }
+
+  integration:
+    name: go integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -tags=integration -timeout 25m ./...
+
+  ansible:
+    name: ansible collection unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core pytest
+      - run: python -m pytest -q tests/unit
+        working-directory: ansible

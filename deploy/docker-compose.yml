@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Postgres + the ngcdb server, from a release image (docs/deploy.md):
+#   cp .env.example .env      # then set the image version and real secrets
+#   docker compose up -d
+# To upgrade, take a backup, change NGCDB_IMAGE in .env, then:
+#   docker compose pull && docker compose up -d
+# To build the image from a checkout, add docker-compose.build.yml.
+#
+# The server applies migrations at start and, if no API token exists yet,
+# stores NGCDB_BOOTSTRAP_TOKEN as the "admin" token.
+#
+# Collectors run from the same image, each behind a profile, so a small
+# deployment needs no cron or other host: put the collector's settings in
+# its env file beside this one (collect-azure.env.example), then
+#   docker compose --profile azure up -d
+# or set COMPOSE_PROFILES=azure,proxmox in .env so a plain "up" starts them.
+name: ngcdb
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ngcdb
+      POSTGRES_USER: ngcdb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ngcdb -d ngcdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    image: ${NGCDB_IMAGE:?set NGCDB_IMAGE in .env to a release, such as ghcr.io/soupyframe/ngcdb:0.1.27}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://ngcdb:${POSTGRES_PASSWORD}@postgres:5432/ngcdb?sslmode=disable
+      NGCDB_LISTEN: ":8080"
+      NGCDB_BOOTSTRAP_TOKEN: ${NGCDB_BOOTSTRAP_TOKEN:?set NGCDB_BOOTSTRAP_TOKEN in .env}
+      NGCDB_STALE_AFTER_RUNS: ${NGCDB_STALE_AFTER_RUNS:-3}
+      # How long ingest runs are kept (empty: 14d; 0 forever).
+      NGCDB_INGEST_RUN_RETENTION: ${NGCDB_INGEST_RUN_RETENTION-}
+      # How long collector-observed changes stay in the change log (empty: 365d).
+      NGCDB_OBSERVED_CHANGE_RETENTION: ${NGCDB_OBSERVED_CHANGE_RETENTION-}
+      # The Types page can preview and apply the schema packs in this folder.
+      # The image carries a copy of schema-packs/ taken at build time.
+      NGCDB_SCHEMA_DIR: ${NGCDB_SCHEMA_DIR-/schema-packs}
+      # Reported failures (empty: the server's defaults, 24h and 60 a minute).
+      NGCDB_FAILURE_LEASE: ${NGCDB_FAILURE_LEASE-}
+      NGCDB_FAILURE_STORM: ${NGCDB_FAILURE_STORM-}
+      # Per-token limits (empty: 1200 a minute, 30 for a host's token, 8 MiB).
+      NGCDB_RATE_LIMIT: ${NGCDB_RATE_LIMIT-}
+      NGCDB_HOST_RATE_LIMIT: ${NGCDB_HOST_RATE_LIMIT-}
+      NGCDB_HOST_MAX_BODY: ${NGCDB_HOST_MAX_BODY-}
+      # Sign-in through Entra ID (docs/deploy.md). All four or none; empty is off.
+      NGCDB_OIDC_ISSUER: ${NGCDB_OIDC_ISSUER-}
+      NGCDB_OIDC_CLIENT_ID: ${NGCDB_OIDC_CLIENT_ID-}
+      NGCDB_OIDC_CLIENT_SECRET: ${NGCDB_OIDC_CLIENT_SECRET-}
+      NGCDB_EXTERNAL_URL: ${NGCDB_EXTERNAL_URL-}
+      NGCDB_SESSION_LENGTH: ${NGCDB_SESSION_LENGTH-}
+      NGCDB_COOKIE_SECURE: ${NGCDB_COOKIE_SECURE-}
+      # OpenTelemetry over OTLP/gRPC, e.g. to a Zabbix 8 proxy's APM
+      # collector (docs/deploy.md, "Monitoring ngcdb"). Empty: no export;
+      # GET /metrics works either way.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-}
+      OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE-}
+      OTEL_EXPORTER_OTLP_CERTIFICATE: ${OTEL_EXPORTER_OTLP_CERTIFICATE-}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER-}
+      OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER-}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER-}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER-}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG-}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME-}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES-}
+    ports:
+      # Behind a TLS proxy on the same host, bind to loopback only:
+      # NGCDB_BIND=127.0.0.1 (docs/deploy.md).
+      - "${NGCDB_BIND:-0.0.0.0}:${NGCDB_PORT:-8080}:8080"
+    # To serve your own schema packs instead of the image's copy:
+    # volumes:
+    #   - ./schema-packs:/schema-packs:ro
+    restart: unless-stopped
+
+  # Azure through Resource Graph (cmd/collect-azure/README.md): the
+  # service principal and an ngcdb write token in collect-azure.env.
+  collect-azure:
+    profiles: [azure]
+    image: ${NGCDB_IMAGE:?set NGCDB_IMAGE in .env}
+    depends_on: [server]
+    entrypoint: ["/usr/local/bin/collect-azure"]
+    # More flags (-subscription, -app-settings, -entra) go in a
+    # docker-compose.override.yml that repeats this line with them added.
+    command: ["-every", "${COLLECT_AZURE_EVERY:-1h}"]
+    env_file:
+      - path: collect-azure.env
+        required: false
+    environment:
+      NGCDB_URL: http://server:8080
+    restart: unless-stopped
+
+  # Proxmox VE clusters (cmd/collect-proxmox/README.md): PVE_CLUSTERS, each
+  # cluster's PVE_TOKEN_SECRET_<NAME> and an ngcdb write token in
+  # collect-proxmox.env.
+  collect-proxmox:
+    profiles: [proxmox]
+    image: ${NGCDB_IMAGE:?set NGCDB_IMAGE in .env}
+    depends_on: [server]
+    entrypoint: ["/usr/local/bin/collect-proxmox"]
+    command: ["-every", "${COLLECT_PROXMOX_EVERY:-15m}"]
+    env_file:
+      - path: collect-proxmox.env
+        required: false
+    environment:
+      NGCDB_URL: http://server:8080
+    # A cluster's own CA (ca-file= in its PVE_CLUSTERS entry):
+    # volumes:
+    #   - ./pve-ca.pem:/etc/ngcdb/pve-ca.pem:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:

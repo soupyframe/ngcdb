@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Azure App Service. One type for every site, web app,
+# function app or Logic App Standard, with site_kind saying which: they
+# share the plan they run on, their host names and settings, and a change
+# or an outage treats them alike (docs/modelling.md: a variant is an
+# attribute, not a type). A site runs_on its plan; a function app
+# depends_on the storage account it needs (AzureWebJobsStorage).
+kind: ci_type
+name: app_service_site
+display_name: App Service app
+description: An Azure App Service site, a web app, function app or Logic App (Standard).
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # A monitoring check that names a site by a host name finds it
+  # (GET /api/impact?name=shop.example.com).
+  x-ngcdb-name-keys: [name, hostnames]
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, site_kind, placement, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    site_kind:
+      type: string
+      enum: [web_app, function_app, logic_app]
+      x-ngcdb-labels:
+        web_app: Web app
+        function_app: Function app
+        logic_app: Logic app (Standard)
+      description: What the site is, read from its Azure kind.
+      x-ngcdb-kinds: [observed]
+    azure_kind:
+      type: string
+      description: The site's kind as Azure spells it, for example "functionapp,linux".
+      x-ngcdb-kinds: [observed]
+    os:
+      type: string
+      enum: [linux, windows]
+      x-ngcdb-labels:
+        linux: Linux
+        windows: Windows
+      x-ngcdb-kinds: [observed]
+    container:
+      type: boolean
+      description: Whether the site runs a container image.
+      x-ngcdb-kinds: [observed]
+    power_state:
+      type: string
+      enum: [running, stopped]
+      x-ngcdb-kinds: [observed]
+    enabled:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    default_hostname:
+      type: string
+      x-ngcdb-kinds: [observed]
+    hostnames:
+      type: array
+      description: Every host name the site answers to, its default one included.
+      items:
+        type: string
+      x-ngcdb-compare: set
+    https_only:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      description: Azure's publicNetworkAccess ("Enabled", "Disabled"); unset means Azure's default.
+      x-ngcdb-kinds: [observed]
+    runtime:
+      type: string
+      description: The runtime stack, for example "PYTHON|3.11" or "DOTNET-ISOLATED|8.0".
+      x-ngcdb-kinds: [observed]
+    vnet_subnet_id:
+      type: string
+      description: The subnet the site's outbound traffic goes through (VNet integration), lower-cased.
+      x-ngcdb-kinds: [observed]
+---
+kind: ci_type
+name: app_service_plan
+display_name: App Service plan
+description: An Azure App Service plan, the workers App Service sites run on.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, sku_name, worker_count, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    sku_name:
+      type: string
+      description: The pricing tier's size, for example "P1v3", "EP1" or "Y1" (Consumption).
+      x-ngcdb-kinds: [observed]
+    sku_tier:
+      type: string
+      description: The pricing tier, for example "PremiumV3", "ElasticPremium" or "Dynamic".
+      x-ngcdb-kinds: [observed]
+    worker_count:
+      type: integer
+      minimum: 0
+      description: The plan's instance count.
+      x-ngcdb-kinds: [observed]
+    max_elastic_worker_count:
+      type: integer
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    os:
+      type: string
+      enum: [linux, windows]
+      x-ngcdb-labels:
+        linux: Linux
+        windows: Windows
+      x-ngcdb-kinds: [observed]
+    zone_redundant:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    site_count:
+      type: integer
+      minimum: 0
+      description: How many sites Azure says run on the plan.
+      x-ngcdb-kinds: [observed]
+    status:
+      type: string
+      description: Azure's status of the plan ("Ready", …).
+      x-ngcdb-kinds: [observed]

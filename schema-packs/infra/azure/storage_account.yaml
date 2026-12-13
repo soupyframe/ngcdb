@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# An Azure storage account. Its access settings are
+# attributes so compliance policies can check them (no public blob
+# access, TLS 1.2, no shared keys). Keys and connection strings are
+# never collected.
+kind: ci_type
+name: storage_account
+display_name: Storage account
+description: An Azure storage account.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, sku_name, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    account_kind:
+      type: string
+      description: The account kind ("StorageV2", "BlockBlobStorage", "FileStorage", …).
+      x-ngcdb-kinds: [observed]
+    sku_name:
+      type: string
+      description: The redundancy and performance, for example "Standard_LRS" or "Premium_ZRS".
+      x-ngcdb-kinds: [observed]
+    access_tier:
+      type: string
+      x-ngcdb-kinds: [observed]
+    hierarchical_namespace:
+      type: boolean
+      description: Data Lake Storage Gen2.
+      x-ngcdb-kinds: [observed]
+    https_only:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    minimum_tls_version:
+      type: string
+      x-ngcdb-kinds: [observed]
+    allow_blob_public_access:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    allow_shared_key_access:
+      type: boolean
+      description: Unset means Azure's default, which allows it.
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+    network_default_action:
+      type: string
+      description: The firewall's default action ("Allow" or "Deny").
+      x-ngcdb-kinds: [observed]
+    blob_endpoint:
+      type: string
+      x-ngcdb-kinds: [observed]

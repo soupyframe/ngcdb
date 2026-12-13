@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+# A host whose package manager can't be read still gets its facts sent;
+# it just sends no package list, so its last one stays.
+- name: Gather the package inventory
+  ansible.builtin.package_facts:
+  register: _ngcdb_package_facts
+  failed_when: false
+  when: ngcdb_facts_packages | bool
+
+- name: Warn about hosts without a package inventory
+  ansible.builtin.debug:
+    msg: "No package inventory: {{ _ngcdb_package_facts.msg | default('unknown error') }}"
+  when:
+    - ngcdb_facts_packages | bool
+    - _ngcdb_package_facts.ansible_facts.packages is not defined
+
+# Everything below runs once, on the controller. Only the ngcdbctl calls
+# report "changed", and only when ngcdb changed something.
+- name: Send facts to ngcdb
+  run_once: true
+  delegate_to: localhost
+  become: false
+  environment:
+    NGCDB_URL: "{{ ngcdb_url }}"
+    NGCDB_TOKEN: "{{ ngcdb_token }}"
+  vars:
+    # --limit means only some hosts are here: a snapshot would stale the rest.
+    _ngcdb_mode: "{{ 'delta' if ansible_limit is defined else 'snapshot' }}"
+    _ngcdb_batches: "{{ ansible_play_hosts | batch(ngcdb_facts_batch_size | int) | list }}"
+  block:
+    - name: Create a work directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .ngcdb-facts
+      register: _ngcdb_dir
+      changed_when: false
+
+    - name: Write the host request
+      ansible.builtin.copy:
+        dest: "{{ _ngcdb_dir.path }}/hosts.json"
+        mode: "0600"
+        content: >-
+          {{ {'mode': _ngcdb_mode, 'scope': ngcdb_facts_scope,
+              'items': ansible_play_hosts | map('extract', hostvars) | map('ngcdb.cmdb.ingest_item') | list}
+             | to_json }}
+      changed_when: false
+
+    - name: Send the hosts
+      ansible.builtin.command:
+        argv: ["{{ ngcdb_ctl }}", ingest, -json, -source, "{{ ngcdb_facts_source }}", "{{ _ngcdb_dir.path }}/hosts.json"]
+      register: _ngcdb_sent
+      changed_when: >-
+        _ngcdb_sent.rc == 0 and
+        (_ngcdb_sent.stdout | from_json).counts.created
+        + (_ngcdb_sent.stdout | from_json).counts.updated
+        + (_ngcdb_sent.stdout | from_json).counts.stale > 0
+
+    - name: Write the package requests
+      ansible.builtin.copy:
+        dest: "{{ _ngcdb_dir.path }}/packages-{{ _ngcdb_i }}.json"
+        mode: "0600"
+        content: >-
+          {{ {'mode': 'delta',
+              'items': item | map('extract', hostvars) | map('ngcdb.cmdb.ingest_item', packages=true) | list}
+             | to_json }}
+      loop: "{{ _ngcdb_batches }}"
+      loop_control:
+        index_var: _ngcdb_i
+        label: "batch {{ _ngcdb_i }}: {{ item | length }} host(s)"
+      changed_when: false
+      when: ngcdb_facts_packages | bool
+
+    - name: Send the packages
+      ansible.builtin.command:
+        argv: ["{{ ngcdb_ctl }}", ingest, -json, -source, "{{ ngcdb_facts_source }}", "{{ _ngcdb_dir.path }}/packages-{{ item }}.json"]
+      loop: "{{ range(_ngcdb_batches | length) | list }}"
+      loop_control:
+        label: "batch {{ item }}"
+      register: _ngcdb_sent
+      changed_when: >-
+        _ngcdb_sent.rc == 0 and
+        (_ngcdb_sent.stdout | from_json).counts.packages_added
+        + (_ngcdb_sent.stdout | from_json).counts.packages_removed > 0
+      when: ngcdb_facts_packages | bool
+
+  always:
+    - name: Remove the work directory
+      ansible.builtin.file:
+        path: "{{ _ngcdb_dir.path }}"
+        state: absent
+      changed_when: false
+      when: _ngcdb_dir.path is defined

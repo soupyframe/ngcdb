@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A Proxmox Backup Server datastore that VMs are backed up to.
+# collect-proxmox reports it from each cluster's PBS storages; several
+# clusters (or several storages with different namespaces) that use the same
+# datastore report the same CI, identified as "<server>/<datastore>".
+kind: ci_type
+name: backup_datastore
+display_name: Backup datastore
+description: A Proxmox Backup Server datastore; VMs are backed_up_to it.
+identity_keys: [datastore_ref, name]
+attribute_schema:
+  type: object
+  properties:
+    datastore_ref:
+      type: string
+      description: Server and datastore name, "pbs01.example.local/store1".
+      x-ngcdb-kinds: [observed]
+    server:
+      type: string
+      description: Backup server host name or address, as the storage config names it.
+      x-ngcdb-kinds: [observed]
+    datastore:
+      type: string
+      x-ngcdb-kinds: [observed]
+    total_bytes:
+      type: integer
+      minimum: 0
+      description: Size of the datastore.
+      x-ngcdb-kinds: [observed]
+    used_percent:
+      type: integer
+      minimum: 0
+      maximum: 100
+      description: >-
+        Share of the datastore in use, in whole percent (bytes would change
+        every run), for a policy such as used_percent:lt:85.
+      x-ngcdb-kinds: [observed]
+    environment:
+      x-ngcdb-use: environment
+      x-ngcdb-kinds: [intended]

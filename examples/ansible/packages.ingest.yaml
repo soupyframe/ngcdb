@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A few installed packages for the example hosts, as the ngcdb.cmdb.facts
+# role would report them (seed.sh sends this with ngcdbctl ingest, as a
+# delta, so it touches nothing but these hosts' package lists).
+# packages.yml queries them with the ngcdb.cmdb.packages lookup.
+mode: delta
+items:
+  - type: vm
+    name: app01
+    identity: {name: app01}
+    packages:
+      - {name: nginx, version: "1:1.20.1-14.el9", arch: x86_64, repo: appstream}
+      - {name: openssl, version: "1:3.0.7-27.el9", arch: x86_64, repo: baseos}
+      - {name: python3, version: 3.9.18-1.el9, arch: x86_64, repo: baseos}
+      - {name: python3-requests, version: 2.25.1-8.el9, arch: noarch, repo: baseos}
+  - type: vm
+    name: app02
+    identity: {name: app02}
+    packages:
+      - {name: nginx, version: "1:1.20.1-14.el9", arch: x86_64, repo: appstream}
+      - {name: openssl, version: "1:3.0.7-28.el9", arch: x86_64, repo: baseos}
+  - type: vm
+    name: db01
+    identity: {name: db01}
+    packages:
+      - {name: openssl, version: 3.0.2-0ubuntu1.15, arch: amd64}
+      - {name: postgresql-16, version: 16.4-1.pgdg22.04+1, arch: amd64}

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Reads the package inventory with the ngcdb.cmdb.packages lookup: which
+# hosts run a package, in which versions. No uri calls; NGCDB_URL and
+# NGCDB_TOKEN come from the environment, as for the inventory. Versions
+# compare the way rpm and dpkg do, so 3.0.2-0ubuntu1.15 is older than
+# 3.0.7, and the epoch in 1:3.0.7-27.el9 makes that one newer than both.
+- name: Find hosts by package version
+  hosts: localhost
+  gather_facts: false
+  vars:
+    old_openssl: "{{ query('ngcdb.cmdb.packages', 'openssl', version_lt='1:3.0.7-28.el9') }}"
+  tasks:
+    - name: Check the packages came from ngcdb
+      ansible.builtin.assert:
+        that:
+          - query('ngcdb.cmdb.packages', 'openssl') | length > 0
+        quiet: true
+
+    - name: Show the hosts with an openssl older than 1:3.0.7-28.el9
+      ansible.builtin.debug:
+        msg: "{{ item.ci.name }}: {{ item.name }} {{ item.version }} ({{ item.source }})"
+      loop: "{{ old_openssl }}"
+      loop_control:
+        label: "{{ item.ci.name }}"
+
+    - name: Put those hosts in a group, so a later play can patch them
+      ansible.builtin.add_host:
+        name: "{{ item }}"
+        groups: openssl_to_patch
+      loop: "{{ old_openssl | map(attribute='ci.name') | unique | sort }}"
+
+    - name: Every python3 package anywhere, by name prefix
+      ansible.builtin.debug:
+        msg: "{{ query('ngcdb.cmdb.packages', 'python3', prefix=true) | map(attribute='name') | unique | sort }}"
+
+- name: Read a host's own packages
+  hosts: openssl_to_patch:&role_web
+  gather_facts: false
+  tasks:
+    # ngcdb.id is the CI's UUID, from the inventory plugin's reserved hostvar.
+    - name: Show this host's openssl and nginx, as ngcdb last saw them
+      ansible.builtin.debug:
+        msg: "{{ item.name }} {{ item.version }} ({{ item.arch }})"
+      loop: "{{ query('ngcdb.cmdb.packages', 'openssl', 'nginx', ci=ngcdb.id) }}"
+      loop_control:
+        label: "{{ item.name }}"

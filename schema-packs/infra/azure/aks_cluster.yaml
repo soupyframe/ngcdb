@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# An Azure Kubernetes Service cluster. Its node pools are
+# attributes: a pool has no identity, owner or dependents apart from the
+# cluster, and its nodes are scale-set instances that come and go. What
+# runs inside (namespaces, deployments) comes later, through the
+# Kubernetes API.
+kind: ci_type
+name: aks_cluster
+display_name: AKS cluster
+description: An Azure Kubernetes Service cluster.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, kubernetes_version, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    kubernetes_version:
+      type: string
+      description: The control plane's running Kubernetes version.
+      x-ngcdb-kinds: [observed]
+    power_state:
+      type: string
+      enum: [running, stopped]
+      x-ngcdb-kinds: [observed]
+    sku_tier:
+      type: string
+      description: The control plane's tier ("Free", "Standard", "Premium").
+      x-ngcdb-kinds: [observed]
+    api_server_fqdn:
+      type: string
+      description: The API server's public FQDN, or its private one for a private cluster.
+      x-ngcdb-kinds: [observed]
+    private_cluster:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    node_resource_group:
+      type: string
+      description: The resource group Azure keeps the cluster's nodes in.
+      x-ngcdb-kinds: [observed]
+    network_plugin:
+      type: string
+      description: The network plugin ("azure", "kubenet", "none").
+      x-ngcdb-kinds: [observed]
+    network_policy:
+      type: string
+      x-ngcdb-kinds: [observed]
+    node_pools:
+      type: array
+      description: The cluster's node pools.
+      x-ngcdb-kinds: [observed]
+      items:
+        type: object
+        additionalProperties: false
+        required: [name]
+        x-ngcdb-columns: [name, mode, vm_size, count, min_count, max_count, os_sku, kubernetes_version, power_state]
+        properties:
+          name:
+            type: string
+            minLength: 1
+          mode:
+            type: string
+            description: '"System" or "User".'
+          vm_size:
+            type: string
+          count:
+            type: integer
+            minimum: 0
+          min_count:
+            type: integer
+            minimum: 0
+          max_count:
+            type: integer
+            minimum: 0
+          autoscaling:
+            type: boolean
+          os_type:
+            type: string
+          os_sku:
+            type: string
+          kubernetes_version:
+            type: string
+          zones:
+            type: array
+            items:
+              type: string
+          power_state:
+            type: string
+          vnet_subnet_id:
+            type: string
+            description: The subnet the pool's nodes are in, lower-cased.

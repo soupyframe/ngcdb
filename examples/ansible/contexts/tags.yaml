@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Hosts tagged "pci" get stricter logging, whatever their environment.
+kind: config_context
+name: tag-pci
+scope_kind: tag
+scope_value: pci
+weight: 10
+data:
+  log_level: info
+  sshd:
+    allow_groups: [pci-admins]

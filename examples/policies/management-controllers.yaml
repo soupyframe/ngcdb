@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Management controllers (iDRAC, iLO, XClarity, BMC; the infra pack's
+# management_controller type and its manages relationship to a server).
+#
+# Coverage: every active physical server has a controller, declared by a
+# person (an intended manages edge) or reported by ngcdb-agent on the host.
+# Narrow the selector if some servers have none (an appliance, a test box),
+# for example with a tag.
+#
+# Firmware: the type marks firmware_version x-ngcdb-compare: version, so ge
+# compares versions (7.10 is newer than 7.9), not text. The minimum below is
+# an example; set the one your security advisories require, one policy per
+# product. A controller nothing has reported firmware for fails too: ngcdb
+# can't tell it is up to date.
+#
+#   ngcdbctl policy apply examples/policies
+#   ngcdbctl policy report -exit-code
+kind: policy
+name: server-has-management-controller
+description: Every active physical server has an out-of-band management controller.
+type: server
+require:
+  - rel.managed_by:exists
+---
+kind: policy
+name: idrac-firmware-minimum
+description: Every active iDRAC runs firmware 7.10 or newer.
+severity: high
+type: management_controller
+selector:
+  - observed.product:eq:idrac
+require:
+  - observed.firmware_version:ge:7.10

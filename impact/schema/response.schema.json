@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/soupyframe/ngcdb/impact/schema/response.schema.json",
+  "title": "ngcdb impact answer",
+  "description": "Body of a 200 response to GET /api/impact and GET /api/cis/{id}/impact: what a failure or change of the start CIs affects, following each relationship type's impact rule. A question that can't be answered gets 4xx with the API error envelope {\"error\": \"...\", \"details\": [...]}: 404 when no CI matches a name or address, 409 when several do (details lists type/name candidates), 422 for bad parameters. New fields may be added; ignore ones you don't know. Go types: github.com/soupyframe/ngcdb/impact.Response.",
+  "type": "object",
+  "required": ["start", "impacted", "summary", "assumed"],
+  "properties": {
+    "start": {
+      "description": "The CIs the question named; with name= or address=, the one CI found.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/ci" }
+    },
+    "members": {
+      "description": "Failures of a CI only as it runs on another (an application on one of its hosts): asked for with on.*, or what the failure of a start CI counts as (in the infra pack a closed port is its application down on that host). That CI is not down by itself, so it is in impacted, full only if that was its last member. Left out when there are none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/member" }
+    },
+    "impacted": {
+      "description": "Every CI the failure reaches, nearest first, then by type and name. The start CIs are not listed, except one that failed only on another (members).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ci", "impact", "depth", "via"],
+        "properties": {
+          "ci": { "$ref": "#/$defs/ci" },
+          "impact": { "$ref": "#/$defs/impact" },
+          "depth": { "type": "integer", "minimum": 1, "description": "Hops from the nearest start CI." },
+          "via": {
+            "description": "How the CI was reached: across this relationship (read from the reached CI) to the CI it was reached from, as in \"app01 runs_on hv-01\".",
+            "type": "object",
+            "required": ["relationship", "ci"],
+            "properties": {
+              "relationship": { "type": "string" },
+              "ci": { "type": "string", "format": "uuid" }
+            }
+          },
+          "already_down": { "type": "boolean", "description": "Reported failures (assumed) had already taken it down fully, so this failure adds nothing to it. Left out when false." },
+          "groups": {
+            "description": "The CI's redundant groups the failure reached: of members, down are fully affected (members reported failures took down count too). The CI is fully affected through a group once down equals members.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["relationship", "members", "down"],
+              "properties": {
+                "relationship": { "type": "string", "description": "As read from the CI that groups them." },
+                "members": { "type": "integer", "minimum": 1 },
+                "down": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "assumed": {
+      "description": "Failures a monitoring system reported earlier (POST /api/failures/{source}) that changed this answer: a member of a redundant group counted as down because of them. Empty when the answer is this failure's alone, and always with failures=ignore.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/assumed" }
+    },
+    "summary": {
+      "description": "The answer small enough for event tags.",
+      "type": "object",
+      "required": ["total", "full", "degraded", "already_down", "by_type", "owners", "named"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0, "description": "Number of impacted CIs (the blast radius)." },
+        "full": { "type": "integer", "minimum": 0 },
+        "degraded": { "type": "integer", "minimum": 0 },
+        "already_down": { "type": "integer", "minimum": 0, "description": "Impacted CIs reported failures had already taken down (also counted in full or degraded)." },
+        "by_type": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        },
+        "owners": {
+          "description": "Distinct owners of the impacted CIs, sorted.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "named": {
+          "description": "Impacted CIs whose type sets x-ngcdb-impact-summary: true (services in the infra pack), by type and name: what an alert should name.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "type", "name", "impact"],
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "type": { "type": "string" },
+              "name": { "type": "string" },
+              "impact": { "$ref": "#/$defs/impact" },
+              "already_down": { "type": "boolean", "description": "Reported failures had already taken it down. Left out when false." }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "member": {
+      "type": "object",
+      "required": ["ci", "on"],
+      "properties": {
+        "ci": { "$ref": "#/$defs/ci" },
+        "on": { "$ref": "#/$defs/ci", "description": "The CI it failed on, such as the host." }
+      }
+    },
+    "assumed": {
+      "type": "object",
+      "required": ["ci", "source", "reported_at"],
+      "properties": {
+        "ci": { "$ref": "#/$defs/ci" },
+        "on": { "$ref": "#/$defs/ci", "description": "ci is down only as it runs on this CI (an application on one host). Left out when the whole CI is." },
+        "source": { "type": "string", "description": "The monitoring system that reported it." },
+        "ref": { "type": "string", "description": "That system's reference for the problem, such as an event ID. Left out when it gave none." },
+        "reported_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "required": ["id", "type", "name", "status"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "type": { "type": "string" },
+        "name": { "type": "string" },
+        "status": { "type": "string", "description": "active, stale or retired (retired CIs are never reached)." },
+        "owner": { "type": "string", "description": "Left out when the CI has none." }
+      }
+    },
+    "impact": {
+      "description": "full: it can't work (a chain of full edges reaches it, or every member of a redundant group is down). degraded: reached, but redundancy or a degraded edge remains.",
+      "enum": ["full", "degraded"]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+ngcdb
+Copyright 2026 soupyframe (github.com/soupyframe)
+
+ngcdb is licensed under the GNU Affero General Public License, version 3
+only (AGPL-3.0-only); see the LICENSE file.
+
+The ingest and impact packages (the ingest/ and impact/ directories), which
+collectors and monitoring integrations import, are licensed under the
+Apache License, Version 2.0; see ingest/LICENSE and impact/LICENSE.
+
+Other licence terms are available from the copyright holder.

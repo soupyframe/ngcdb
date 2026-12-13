@@ -1,0 +1,28 @@
+{
+  "run_id": "4f2e9a1c-6b3d-4a7e-8c5f-9d1b2a3c4e50",
+  "source": "proxmox",
+  "mode": "snapshot",
+  "counts": {
+    "received": 2,
+    "created": 0,
+    "updated": 0,
+    "unchanged": 1,
+    "failed": 1,
+    "revived": 0,
+    "stale": 0,
+    "relationships_created": 0,
+    "relationships_updated": 0,
+    "relationships_deleted": 0,
+    "relationships_unresolved": 0,
+    "packages_added": 0,
+    "packages_removed": 0
+  },
+  "items": [
+    {"index": 0, "ci_id": "6a1e4b2c-7d3f-4c8a-9b5e-1f2d3c4b5a60", "result": "unchanged"},
+    {"index": 1, "result": "failed"}
+  ],
+  "stale_skipped": true,
+  "errors": [
+    {"index": 1, "error": "validation failed", "details": ["power_state: value must be one of 'running', 'stopped', 'paused', 'deallocated'"]}
+  ]
+}

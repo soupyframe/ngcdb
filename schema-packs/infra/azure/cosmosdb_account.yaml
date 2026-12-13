@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# An Azure Cosmos DB account. Its databases are the infra
+# pack's generic database type, hosted_in it. Keys and connection strings
+# are never collected; whether key access is disabled is, so a compliance
+# policy can check it.
+kind: ci_type
+name: cosmosdb_account
+display_name: Cosmos DB account
+description: An Azure Cosmos DB account.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, api, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    api:
+      type: string
+      description: The API the account serves; its databases are of that kind.
+      enum: [nosql, mongodb, cassandra, gremlin, table]
+      x-ngcdb-labels:
+        nosql: NoSQL
+        mongodb: MongoDB
+        cassandra: Cassandra
+        gremlin: Gremlin
+        table: Table
+      x-ngcdb-kinds: [observed]
+    capacity_mode:
+      type: string
+      enum: [provisioned, serverless]
+      x-ngcdb-kinds: [observed]
+    endpoint:
+      type: string
+      description: The account's document endpoint.
+      x-ngcdb-kinds: [observed]
+    consistency_level:
+      type: string
+      description: The default consistency ("Session", "Strong", …).
+      x-ngcdb-kinds: [observed]
+    write_locations:
+      type: array
+      description: The regions that take writes, the first one first.
+      items:
+        type: string
+      x-ngcdb-kinds: [observed]
+    read_locations:
+      type: array
+      description: The regions that serve reads, by failover priority.
+      items:
+        type: string
+      x-ngcdb-kinds: [observed]
+    multiple_write_locations:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    automatic_failover:
+      type: boolean
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+    local_auth_disabled:
+      type: boolean
+      description: Keys can't be used; only Microsoft Entra identities connect.
+      x-ngcdb-kinds: [observed]
+    minimal_tls_version:
+      type: string
+      x-ngcdb-kinds: [observed]
+    backup_policy:
+      type: string
+      description: Periodic or Continuous.
+      x-ngcdb-kinds: [observed]
+    free_tier:
+      type: boolean
+      x-ngcdb-kinds: [observed]

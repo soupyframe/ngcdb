@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# What every Azure resource has. collect-azure reports them;
+# none of them is a CI of its own: a subscription, a resource group, a
+# region and an Azure tag are attributes. The Azure types live in this
+# folder of the infra pack, not a pack of their own, because they share
+# vm, runs_on and depends_on with it.
+kind: definitions
+definitions:
+  azure_resource_id:
+    type: string
+    description: >-
+      The ARM resource ID, lower-cased (Azure compares them ignoring case).
+      The identity of every Azure resource.
+    pattern: '^/subscriptions/[0-9a-f-]{36}/resourcegroups/[^/]+/providers/[^A-Z]+$'
+    x-ngcdb-kinds: [observed]
+  azure_subscription_id:
+    type: string
+    pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    x-ngcdb-kinds: [observed]
+  azure_subscription_name:
+    type: string
+    description: The subscription's display name when it was last collected.
+    x-ngcdb-kinds: [observed]
+  azure_resource_group:
+    type: string
+    description: The resource group, as its ID spells it.
+    x-ngcdb-kinds: [observed]
+  azure_location:
+    type: string
+    description: The Azure region, for example "westeurope".
+    x-ngcdb-kinds: [observed]
+  azure_tags:
+    type: object
+    description: The resource's Azure tags.
+    additionalProperties:
+      type: string
+    x-ngcdb-kinds: [observed]
+  azure_provisioning_state:
+    type: string
+    description: The resource's ARM provisioning state ("Succeeded", "Failed", …).
+    x-ngcdb-kinds: [observed]

@@ -1,0 +1,251 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A virtual machine. Identity: the SMBIOS UUID first,
+# then the ARM resource ID of an Azure VM, then the first NIC's MAC address,
+# then FQDN, then the CI name as a last resort. The VMID is unique only
+# within a cluster and changes on restore, so it is an attribute, never an
+# identity key.
+kind: ci_type
+name: vm
+display_name: Virtual machine
+description: A virtual machine (QEMU/KVM) or system container (LXC).
+identity_keys: [smbios_uuid, azure_resource_id, primary_mac, fqdn, name]
+attribute_schema:
+  type: object
+  # Hosts in the Ansible inventory (GET /api/inventory).
+  x-ngcdb-inventory: true
+  # Source precedence for observed values (the hypervisor's view of vCPUs and memory beats the guest's, and
+  # ngcdb-agent, which reports every 10 minutes, beats Ansible facts); sources not listed come after these.
+  # Rename to match your collectors' source names.
+  x-ngcdb-sources: [proxmox, agent, ansible-facts]
+  # The tiles under the name on a CI's page, in order.
+  x-ngcdb-facts: [environment, placement, ip_addresses, observed]
+  properties:
+    fqdn:
+      type: string
+      pattern: '^[A-Za-z0-9.-]+$'
+    smbios_uuid:
+      type: string
+      description: >-
+        The VM's SMBIOS UUID, lower case: smbios1 from a Proxmox VM's
+        config, vmId from Azure, product_uuid from inside the guest.
+      x-ngcdb-kinds: [observed]
+    vmid:
+      type: integer
+      minimum: 100
+      x-ngcdb-kinds: [observed]
+    cluster:
+      type: string
+    environment:
+      x-ngcdb-use: environment
+    role:
+      x-ngcdb-use: role
+    vcpus:
+      type: integer
+      minimum: 1
+    memory_mb:
+      type: integer
+      minimum: 1
+    os:
+      type: string
+    power_state:
+      type: string
+      enum: [running, stopped, paused, deallocated]
+      description: >-
+        Whether the VM runs. Deallocated is an Azure VM stopped with its
+        compute released (it no longer costs or holds its host).
+      x-ngcdb-kinds: [observed]
+    primary_mac:
+      type: string
+      description: MAC address of the first NIC (net0; an Azure VM's primary NIC), an identity fallback.
+      pattern: '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+      x-ngcdb-kinds: [observed]
+    mac_addresses:
+      type: array
+      items:
+        type: string
+        pattern: '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+      x-ngcdb-compare: set
+    services:
+      x-ngcdb-use: host_services
+    gpus:
+      x-ngcdb-use: gpus
+    gpu_passthrough:
+      type: array
+      description: >-
+        Host GPUs passed through to the VM, from its hostpci settings: which
+        card of the node it runs on (pci_address in the node's gpus), by
+        address or through a resource mapping, whole or as a vGPU (mdev).
+      x-ngcdb-kinds: [observed]
+      items:
+        type: object
+        additionalProperties: false
+        x-ngcdb-columns: [slot, model, host_pci_address, mapping, mdev]
+        properties:
+          slot:
+            type: string
+            description: The VM's setting it comes from, hostpci0 to hostpci15.
+          host_pci_address:
+            type: string
+            description: >-
+              The node's PCI address of the card ("0000:01:00.0"); several,
+              separated by ";", when a mapping offers more than one.
+          mapping:
+            type: string
+            description: The Proxmox resource mapping it is given through, if any.
+          mdev:
+            type: string
+            description: The mediated device type (a vGPU profile), if it is split.
+          vendor:
+            type: string
+          model:
+            type: string
+            description: The card's name, from the node's PCI list.
+          pci_id:
+            type: string
+            pattern: '^[0-9a-f]{4}:[0-9a-f]{4}$'
+          pcie:
+            type: boolean
+          primary_gpu:
+            type: boolean
+            description: Set as the VM's primary display (x-vga).
+    ip_addresses:
+      type: array
+      items:
+        type: string
+        anyOf: [{format: ipv4}, {format: ipv6}]
+      x-ngcdb-compare: set
+    agent_version:
+      type: string
+      description: >-
+        The ngcdb-agent version reporting this host, from the agent's
+        User-Agent (filled in by the server, old agents too). Filter with
+        observed.agent_version:lt:<release> to find hosts to update.
+      x-ngcdb-kinds: [observed]
+      x-ngcdb-compare: version
+      x-ngcdb-client-version: ngcdb-agent
+    guest_agent:
+      type: boolean
+      description: Whether the QEMU guest agent answered.
+      x-ngcdb-kinds: [observed]
+    os_type:
+      type: string
+      description: Guest OS type set on the VM, for example "l26" or "win11".
+    hypervisor_tags:
+      type: array
+      description: Tags set on the VM in the hypervisor.
+      items:
+        type: string
+      x-ngcdb-compare: set
+    onboot:
+      type: boolean
+      description: Whether the VM starts when its host boots.
+    ha_state:
+      type: string
+      description: HA manager state ("started", "stopped", …), or "none" when the VM is not HA-managed.
+      x-ngcdb-kinds: [observed]
+    backup_policy:
+      type: string
+      description: >-
+        What backups the VM should have, for example "daily-30d", or
+        "none-approved" for a VM that is deliberately not backed up.
+      x-ngcdb-kinds: [intended]
+    backup_count:
+      type: integer
+      minimum: 0
+      description: Backups of this VM on the cluster's backup storages (0 if none).
+      x-ngcdb-kinds: [observed]
+    last_backup_at:
+      type: string
+      format: date-time
+      description: Time of the newest backup.
+      x-ngcdb-kinds: [observed]
+    oldest_backup_at:
+      type: string
+      format: date-time
+      description: Time of the oldest backup kept.
+      x-ngcdb-kinds: [observed]
+    last_backup_verify:
+      type: string
+      enum: [ok, failed, none]
+      description: Verification state of the newest backup ("none" if not verified yet).
+      x-ngcdb-labels:
+        ok: Verified
+        failed: Verification failed
+        none: Not verified
+      x-ngcdb-kinds: [observed]
+    last_verified_backup_at:
+      type: string
+      format: date-time
+      description: >-
+        Time of the newest backup a verification job passed (the newest
+        backup is often not verified yet).
+      x-ngcdb-kinds: [observed]
+    last_backup_size_bytes:
+      type: integer
+      minimum: 0
+      description: Size of the newest backup, as the backup storage reports it.
+      x-ngcdb-kinds: [observed]
+    last_backup_encrypted:
+      type: boolean
+      description: Whether the newest backup is encrypted on the client (Proxmox Backup Server).
+      x-ngcdb-kinds: [observed]
+    backup_scheduled:
+      type: boolean
+      description: >-
+        Whether an enabled scheduled backup job takes the VM (by its pool,
+        by VMID, or "all" without excluding it), on the node it runs on.
+      x-ngcdb-kinds: [observed]
+    backup_jobs:
+      type: array
+      description: The enabled scheduled backup jobs that take the VM.
+      x-ngcdb-kinds: [observed]
+      items:
+        type: object
+        additionalProperties: false
+        x-ngcdb-columns: [id, schedule, storage, mode, retention]
+        properties:
+          id:
+            type: string
+          schedule:
+            type: string
+            description: Calendar event, for example "21:00" or "sat 02:00".
+          storage:
+            type: string
+          mode:
+            type: string
+            description: snapshot, suspend or stop.
+          retention:
+            type: string
+            description: The job's own prune settings ("keep-daily=7,keep-weekly=4"); absent when the storage's apply.
+    # Azure VMs (collect-azure); schema-packs/infra/azure
+    # holds the shared definitions.
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    azure_vm_id:
+      type: string
+      description: >-
+        Azure's vmId, the unique ID of an Azure VM. It equals the guest's
+        SMBIOS UUID, so collect-azure also sends it as smbios_uuid.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      x-ngcdb-kinds: [observed]
+    vm_size:
+      type: string
+      description: The Azure VM size, for example "Standard_D4s_v5".
+      x-ngcdb-kinds: [observed]
+    computer_name:
+      type: string
+      description: The host name Azure set in the guest when it was created.
+      x-ngcdb-kinds: [observed]

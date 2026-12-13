@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Reads certificate CIs (not inventory hosts) with the ngcdb.cmdb.cis lookup:
+# what an ACME role would do before issuing. Where a certificate goes is not
+# an attribute: each host that serves it has a secured_by edge to it, with the
+# port on the edge. No uri calls; NGCDB_URL and NGCDB_TOKEN come from the
+# environment, as for the inventory.
+- name: List the certificates ngcdb manages and where they go
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # relationships=true adds each certificate's links: the hosts that serve
+    # it are under "secures" (the inverse name of secured_by).
+    certificates: "{{ query('ngcdb.cmdb.cis', 'certificate', relationships=true) }}"
+    acme_directories:
+      prod: https://acme-v02.api.letsencrypt.org/directory
+      staging: https://acme-staging-v02.api.letsencrypt.org/directory
+  tasks:
+    - name: Check the certificates came from ngcdb
+      ansible.builtin.assert:
+        that:
+          - certificates | length > 0
+          - certificates | map(attribute='intended') | selectattr('domains', 'undefined') | list | length == 0
+        quiet: true
+
+    - name: Show each certificate, its ACME endpoint and the endpoints that should serve it
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.name }}: {{ item.intended.domains | join(', ') }}
+          via {{ item.intended.challenge | default('http-01') }}
+          from {{ acme_directories[item.intended.environment | default('staging')] | default(acme_directories.staging) }},
+          deploy to {% for l in targets %}{{ hostvars[l.name].fqdn | default(l.name) }}:{{ l.intended.port | default(443) }}{{ ', ' if not loop.last }}{% else %}nowhere{% endfor %}
+      vars:
+        # Intended edges only: an observed edge says where it is served now,
+        # not where it should be.
+        targets: "{{ item.relationships.secures | default([]) | selectattr('intended', 'defined') | list }}"
+      loop: "{{ certificates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Create the output directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/out"
+        state: directory
+        mode: "0755"
+
+    - name: Write the list to out/certificates.txt
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/out/certificates.txt"
+        mode: "0644"
+        content: |
+          {% for c in certificates %}
+          {% for l in c.relationships.secures | default([]) | selectattr('intended', 'defined') %}
+          {{ c.name }}	{{ c.intended.challenge | default('http-01') }}	{{ hostvars[l.name].fqdn | default(l.name) }}:{{ l.intended.port | default(443) }}
+          {% endfor %}
+          {% endfor %}
+
+- name: Find the certificates each web server serves
+  hosts: role_web
+  gather_facts: false
+  tasks:
+    # The host's own links are in the ngcdb hostvar: no lookup needed.
+    - name: Certificates this host should serve, by name, with the port
+      ansible.builtin.set_fact:
+        served_certificates: "{{ dict(mine | map(attribute='name') | zip(mine | map(attribute='intended.port'))) }}"
+      vars:
+        mine: >-
+          {{ ngcdb.relationships.secured_by | default([])
+             | selectattr('type', 'eq', 'certificate') | selectattr('intended', 'defined') | list }}
+
+    - name: Show them
+      ansible.builtin.debug:
+        var: served_certificates

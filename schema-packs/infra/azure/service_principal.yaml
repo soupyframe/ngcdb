@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A Microsoft Entra ID service principal: one of the organisation's own app
+# registrations (docs/requirements/azure-service-principals.md). It is a CI
+# because what signs in with it breaks when its credential expires or it
+# is deleted: applications, sites, VMs and clusters depends_on it, and
+# impact follows. Like a certificate, its expiry is a compliance policy
+# (examples/policies/service-principal-expiry.yaml).
+#
+# Never a credential's value: credentials holds metadata only (key ID,
+# name, dates), and its items take no other keys.
+kind: ci_type
+name: service_principal
+display_name: Service principal
+description: A Microsoft Entra ID service principal of one of the organisation's app registrations.
+identity_keys: [azure_app_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, credential_expires_at, sp_type, observed]
+  properties:
+    azure_app_id:
+      type: string
+      description: The application (client) ID, the same in every tenant.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      x-ngcdb-kinds: [observed]
+    azure_object_id:
+      type: string
+      description: The service principal's object ID in this tenant.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      x-ngcdb-kinds: [observed]
+    azure_application_object_id:
+      type: string
+      description: The app registration's object ID.
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      x-ngcdb-kinds: [observed]
+    azure_tenant_id:
+      type: string
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      x-ngcdb-kinds: [observed]
+    environment:
+      x-ngcdb-use: environment
+    sp_type:
+      type: string
+      enum: [application, managed_identity, legacy, social_idp]
+      x-ngcdb-labels:
+        application: Application
+        managed_identity: Managed identity
+        legacy: Legacy
+        social_idp: Social identity provider
+      x-ngcdb-kinds: [observed]
+    account_enabled:
+      type: boolean
+      description: Whether it may sign in. Unset when the app registration has no service principal in the tenant.
+      x-ngcdb-kinds: [observed]
+    owners:
+      type: array
+      description: Its owners in Entra ID (user principal names, else display names). The CI's owner stays who is responsible in ngcdb.
+      items:
+        type: string
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    credentials:
+      type: array
+      description: Its client secrets and certificates, soonest to expire first. Metadata only, never a value.
+      items:
+        type: object
+        additionalProperties: false
+        required: [kind, key_id]
+        x-ngcdb-columns: [kind, display_name, end_date]
+        properties:
+          kind:
+            type: string
+            enum: [secret, certificate]
+          key_id:
+            type: string
+          display_name:
+            type: string
+          start_date:
+            type: string
+            format: date-time
+          end_date:
+            type: string
+            format: date-time
+      x-ngcdb-kinds: [observed]
+    credential_expires_at:
+      type: string
+      format: date-time
+      description: >-
+        When the soonest credential still valid expires (the latest one if
+        all have), so a policy can compare it with a time. Unset with no
+        credentials.
+      x-ngcdb-kinds: [observed]

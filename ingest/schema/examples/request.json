@@ -1,0 +1,37 @@
+{
+  "mode": "snapshot",
+  "scope": {"cluster": "pve-example"},
+  "items": [
+    {
+      "type": "server",
+      "name": "hv-01",
+      "identity": {"serial": "SN-EXAMPLE-0001", "name": "hv-01"},
+      "observed": {
+        "cpu_model": "Example CPU 9000 @ 2.40GHz",
+        "cpu_cores": 32,
+        "cpu_sockets": 2,
+        "role": ["hypervisor"]
+      },
+      "relationships": []
+    },
+    {
+      "type": "vm",
+      "name": "app01",
+      "identity": {
+        "smbios_uuid": "6f1a2b3c-0000-4000-8000-000000000101",
+        "primary_mac": "bc:24:11:00:01:01"
+      },
+      "observed": {
+        "vmid": 101,
+        "cluster": "pve-example",
+        "power_state": "running",
+        "vcpus": 4,
+        "memory_mb": 4096,
+        "ip_addresses": ["192.0.2.11"]
+      },
+      "relationships": [
+        {"type": "runs_on", "to": {"type": "server", "identity": {"name": "hv-01"}}}
+      ]
+    }
+  ]
+}

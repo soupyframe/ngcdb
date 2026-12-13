@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description=ngcdb host agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart={{ ngcdb_agent_linux_bin }} run -config {{ ngcdb_agent_linux_config }}
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

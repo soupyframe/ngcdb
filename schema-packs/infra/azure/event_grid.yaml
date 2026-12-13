@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Azure Event Grid: custom topics, system topics (the
+# events an Azure resource publishes, a storage account's blob events)
+# and domains, as one type with topic_kind saying which (a variant is an
+# attribute, not a type: docs/modelling.md). Event subscriptions are not
+# CIs: each is a list entry on its topic, and its handler depends_on the
+# topic (soft: the handler runs, its event-driven work stops) when
+# collect-azure has the handler: a function app, a Logic App (by its
+# trigger URL) or a Service Bus queue or topic. A system topic depends_on
+# (soft) the resource whose events it publishes. Webhook URLs and their
+# keys are never collected, only the host they go to.
+kind: ci_type
+name: event_grid_topic
+display_name: Event Grid topic
+description: An Azure Event Grid custom topic, system topic or domain.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, topic_kind, source_type, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    topic_kind:
+      type: string
+      enum: [custom, system, domain]
+      x-ngcdb-labels:
+        custom: Custom topic
+        system: System topic
+        domain: Domain
+      x-ngcdb-kinds: [observed]
+    source_type:
+      type: string
+      description: A system topic's source, as Azure names its kind ("Microsoft.Storage.StorageAccounts").
+      x-ngcdb-kinds: [observed]
+    endpoint:
+      type: string
+      description: Where publishers send a custom topic's or domain's events.
+      x-ngcdb-kinds: [observed]
+    input_schema:
+      type: string
+      description: The event schema publishers use ("EventGridSchema", "CloudEventSchemaV1_0", …).
+      x-ngcdb-kinds: [observed]
+    local_auth_disabled:
+      type: boolean
+      description: Whether access keys are turned off (Entra ID only).
+      x-ngcdb-kinds: [observed]
+    public_network_access:
+      type: string
+      x-ngcdb-kinds: [observed]
+    subscriptions:
+      type: array
+      description: Its event subscriptions. Where ngcdb has the handler, the handler depends_on this topic.
+      items:
+        type: object
+        x-ngcdb-columns: [name, endpoint_type, endpoint_host, event_types]
+        properties:
+          name:
+            type: string
+          endpoint_type:
+            type: string
+            description: Azure's endpointType ("AzureFunction", "WebHook", "ServiceBusQueue", "StorageQueue", "EventHub", …).
+          endpoint_host:
+            type: string
+            description: A webhook's host, without path or key.
+          event_types:
+            type: array
+            description: The event types it takes; unset means all.
+            items:
+              type: string
+          status:
+            type: string
+            description: Its provisioning state ("Succeeded", "AwaitingManualAction", …).
+        additionalProperties: false
+      x-ngcdb-kinds: [observed]

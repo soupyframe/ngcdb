@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A neutral example type for the schema tests: intended and observed keys,
+# a drift mapping between differently named keys, set comparison and an
+# asserted format. Not part of any schema pack.
+kind: ci_type
+name: web_service
+display_name: Web service
+identity_keys: [name]
+attribute_schema:
+  type: object
+  $defs:
+    hostname:
+      type: string
+      pattern: '^([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+$'
+  properties:
+    hostnames:
+      type: array
+      description: Names the service should answer on.
+      items: {$ref: '#/$defs/hostname'}
+      x-ngcdb-kinds: [intended]
+      x-ngcdb-observed-as: served_names
+      x-ngcdb-compare: set
+    served_names:
+      type: array
+      description: Names the service was seen answering on.
+      items: {$ref: '#/$defs/hostname'}
+      x-ngcdb-kinds: [observed]
+    last_checked:
+      type: string
+      format: date-time
+      x-ngcdb-kinds: [observed]

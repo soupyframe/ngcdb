@@ -1,0 +1,25 @@
+{
+  "run_id": "0d5b8f6e-3c1a-4e2b-9f7d-2a6c4e8b1f30",
+  "source": "proxmox",
+  "mode": "snapshot",
+  "counts": {
+    "received": 2,
+    "created": 2,
+    "updated": 0,
+    "unchanged": 0,
+    "failed": 0,
+    "revived": 0,
+    "stale": 0,
+    "relationships_created": 1,
+    "relationships_updated": 0,
+    "relationships_deleted": 0,
+    "relationships_unresolved": 0,
+    "packages_added": 0,
+    "packages_removed": 0
+  },
+  "items": [
+    {"index": 0, "ci_id": "6a1e4b2c-7d3f-4c8a-9b5e-1f2d3c4b5a60", "result": "created"},
+    {"index": 1, "ci_id": "8c3a1f5e-2b7d-4e9c-a6f1-3d4e5f6a7b80", "result": "created"}
+  ],
+  "errors": []
+}

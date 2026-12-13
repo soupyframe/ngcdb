@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+# ngcdb_agent_source: server: the build the server holds for this platform
+# (GET /api/v1/agent lists them with their SHA-256). The host downloads it
+# itself, from the server it will report to, and the checksum is checked
+# there, so nothing is kept on the controller.
+- name: List the agent builds on the server
+  delegate_to: localhost
+  become: false
+  run_once: true
+  ansible.builtin.uri:
+    url: "{{ ngcdb_agent_url | regex_replace('/+$', '') }}/api/v1/agent"
+    headers:
+      Authorization: "Bearer {{ _ngcdb_agent_download_token }}"
+    return_content: true
+    status_code: [200, 401, 403, 404]
+  register: ngcdb_agent_builds
+  no_log: true
+
+- name: Refuse a server that lists no builds
+  ansible.builtin.assert:
+    that: ngcdb_agent_builds.status == 200
+    fail_msg: >-
+      GET {{ ngcdb_agent_url }}/api/v1/agent answered {{ ngcdb_agent_builds.status }}:
+      {{ (ngcdb_agent_builds.json | default({})).error | default(ngcdb_agent_builds.msg | default('')) }},
+      with the token from {{ _ngcdb_agent_download_token_from }}
+      ({{ 'unset' if not _ngcdb_agent_download_token else 'from another server, revoked or expired' }}?
+      Any valid token downloads; a server older than this role has no /api/v1)
+    quiet: true
+
+- name: Pick this host's build
+  ansible.builtin.set_fact:
+    ngcdb_agent_build: >-
+      {{ ngcdb_agent_builds.json.builds
+         | selectattr('os', 'equalto', ngcdb_agent_os)
+         | selectattr('arch', 'equalto', ngcdb_agent_arch) | first | default({}) }}
+    ngcdb_agent_tag: >-
+      {{ ngcdb_agent_builds.json.version | regex_replace('^(?=[0-9])', 'v') }}
+
+- name: Refuse a platform the server has no build for
+  ansible.builtin.assert:
+    that:
+      - ngcdb_agent_build.file is defined
+      - ngcdb_agent_build.sha256 | default('') | length == 64
+    fail_msg: >-
+      the server holds no ngcdb-agent build for {{ ngcdb_agent_os }}/{{ ngcdb_agent_arch }}
+      (it has: {{ ngcdb_agent_builds.json.builds | map(attribute='file') | join(', ') or 'none; is NGCDB_AGENT_DIR set?' }})
+    quiet: true
+
+- name: Refuse a server on another release than the one asked for
+  ansible.builtin.assert:
+    that: ngcdb_agent_tag == 'v' ~ (ngcdb_agent_version | string | regex_replace('^v', ''))
+    fail_msg: "the server holds {{ ngcdb_agent_tag }}; ngcdb_agent_version asks for {{ ngcdb_agent_version }}"
+    quiet: true
+  when: ngcdb_agent_version is defined and ngcdb_agent_version | string | length > 0
+
+- name: Name the download
+  ansible.builtin.set_fact:
+    ngcdb_agent_sha256: "{{ ngcdb_agent_build.sha256 }}"
+    ngcdb_agent_download: "{{ ngcdb_agent_url | regex_replace('/+$', '') }}/api/v1/agent/{{ ngcdb_agent_build.file | urlencode }}"

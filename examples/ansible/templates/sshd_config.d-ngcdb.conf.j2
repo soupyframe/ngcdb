@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+# {{ ansible_managed }}
+PermitRootLogin {{ 'yes' if sshd.permit_root_login else 'no' }}
+PasswordAuthentication {{ 'yes' if sshd.password_authentication else 'no' }}
+{% if sshd.allow_groups is defined %}
+AllowGroups {{ sshd.allow_groups | join(' ') }}
+{% endif %}

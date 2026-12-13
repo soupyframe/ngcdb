@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A service as its users see it: what an outage is reported against and
+# what the impact of a change is measured in. It depends_on
+# the applications (and other services) that provide it, so the service map
+# is the subgraph reachable from it. Services are declared, not discovered.
+kind: ci_type
+name: service
+display_name: Service
+description: A service as its users see it, provided by applications.
+identity_keys: [name]
+attribute_schema:
+  type: object
+  # An alert names the services a failure reaches (impact summary.named).
+  x-ngcdb-impact-summary: true
+  properties:
+    environment:
+      x-ngcdb-use: environment
+      x-ngcdb-kinds: [intended]
+    criticality:
+      type: string
+      enum: [critical, high, medium, low]
+      x-ngcdb-labels:
+        critical: Critical
+        high: High
+        medium: Medium
+        low: Low
+      x-ngcdb-kinds: [intended]
+    url:
+      type: string
+      format: uri
+      x-ngcdb-kinds: [intended]
+    support_hours:
+      type: string
+      enum: ["24x7", business_hours, best_effort]
+      x-ngcdb-labels:
+        "24x7": 24x7
+        business_hours: Business hours
+        best_effort: Best effort
+      x-ngcdb-kinds: [intended]

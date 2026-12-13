@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A group that is a thing in its own right, whose members stand in for each
+# other: an Always On availability group (members are the SQL Server
+# instances), a Windows failover cluster (members are the nodes, and the
+# instance is deployed_on the cluster) (docs/modelling.md, section 6). It
+# has_member each; the cluster is affected fully only when every member is,
+# and degraded while some remain. A plain redundant deployment (two haproxy
+# nodes behind a keepalived address) needs no cluster: one application
+# deployed_on both nodes does the same. Nothing here is specific to one
+# product: that is the product attribute.
+kind: ci_type
+name: cluster
+display_name: Cluster
+description: A group of instances or hosts that fail over to each other.
+identity_keys: [name]
+attribute_schema:
+  type: object
+  properties:
+    product:
+      type: string
+      description: What forms the cluster, for example mssql-availability-group, windows-failover-cluster or keepalived.
+      pattern: '^[a-z0-9][a-z0-9._-]{0,62}$'
+    mode:
+      type: string
+      description: Whether one member serves at a time or all of them do.
+      enum: [active_passive, active_active]
+      x-ngcdb-labels:
+        active_passive: Active / passive
+        active_active: Active / active
+    environment:
+      x-ngcdb-use: environment

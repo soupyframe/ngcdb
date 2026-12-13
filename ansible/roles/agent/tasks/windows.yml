@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+- name: Create the install folder
+  ansible.windows.win_file:
+    path: "{{ ngcdb_agent_windows_dir }}"
+    state: directory
+
+- name: Look at the installed binary
+  ansible.windows.win_stat:
+    path: "{{ ngcdb_agent_windows_dir }}\\ngcdb-agent.exe"
+    get_checksum: true
+    checksum_algorithm: sha256
+  register: ngcdb_agent_exe
+
+- name: Read the service
+  ansible.windows.win_service_info:
+    name: ngcdb-agent
+  register: ngcdb_agent_svc
+
+# A running service holds the .exe open, so stop it before replacing it.
+- name: Stop the service for the upgrade
+  ansible.windows.win_service:
+    name: ngcdb-agent
+    state: stopped
+  when:
+    - ngcdb_agent_svc.exists
+    - not ngcdb_agent_exe.stat.exists or ngcdb_agent_exe.stat.checksum | lower != ngcdb_agent_sha256
+
+- name: Install the binary
+  ansible.windows.win_copy:
+    src: "{{ ngcdb_agent_src }}/{{ ngcdb_agent_file }}"
+    dest: "{{ ngcdb_agent_windows_dir }}\\ngcdb-agent.exe"
+  when: ngcdb_agent_source == 'files'
+
+- name: Download the binary from the server
+  ansible.windows.win_get_url:
+    url: "{{ ngcdb_agent_download }}"
+    dest: "{{ ngcdb_agent_windows_dir }}\\ngcdb-agent.exe"
+    checksum: "{{ ngcdb_agent_sha256 }}"
+    checksum_algorithm: sha256
+    headers:
+      Authorization: "Bearer {{ _ngcdb_agent_download_token }}"
+  when:
+    - ngcdb_agent_source == 'server'
+    - not ngcdb_agent_exe.stat.exists or ngcdb_agent_exe.stat.checksum | lower != ngcdb_agent_sha256
+  register: ngcdb_agent_got
+  failed_when: false
+  no_log: true
+
+- name: Refuse a failed download
+  ansible.builtin.assert:
+    that: not (ngcdb_agent_got.failed | default(false))
+    fail_msg: "{{ ngcdb_agent_download }}: {{ ngcdb_agent_got.msg | default('download failed') }}"
+    quiet: true
+  when: ngcdb_agent_source == 'server'
+
+- name: Look for an existing enrolment
+  ansible.windows.win_stat:
+    path: "{{ ngcdb_agent_windows_config }}"
+  register: ngcdb_agent_cfg
+
+# A host enrolled with another server (one rebuilt, or moved to https)
+# enrols again: that one's token is no use here.
+- name: Read the server it is enrolled with
+  ansible.builtin.slurp:
+    src: "{{ ngcdb_agent_windows_config }}"
+  register: ngcdb_agent_cfg_raw
+  when: ngcdb_agent_cfg.stat.exists
+  no_log: true
+
+- name: Enrol the host
+  ansible.windows.win_command:
+    argv: >-
+      {{ [ngcdb_agent_windows_dir ~ '\ngcdb-agent.exe', 'enrol', '-force', '-url', ngcdb_agent_url, '-config', ngcdb_agent_windows_config]
+         + (['-host', ngcdb_agent_host] if ngcdb_agent_host else [])
+         + (['-type', ngcdb_agent_type] if ngcdb_agent_type else []) }}
+  environment:
+    NGCDB_ENROL_TOKEN: "{{ ngcdb_agent_enrol_token | default('') }}"
+  # With ngcdb_agent_reenrol every host tries: one whose token the server
+  # no longer knows (a server rebuilt at the same URL) gets a new one, and
+  # one enrolled here already is refused (409) and keeps its config, as
+  # enrol writes it only on success.
+  when: >-
+    ngcdb_agent_reenrol | bool
+    or not ngcdb_agent_cfg.stat.exists
+    or (ngcdb_agent_cfg_raw.content | b64decode | from_json).url != ngcdb_agent_url
+  register: ngcdb_agent_enrolled
+  failed_when: >-
+    ngcdb_agent_enrolled.rc != 0
+    and not (ngcdb_agent_reenrol | bool and '409 Conflict' in ngcdb_agent_enrolled.stderr)
+  changed_when: ngcdb_agent_enrolled.rc == 0
+  no_log: true
+
+# service install registers the service (LocalSystem, delayed auto start,
+# restart on failure, Application event log) and starts it.
+- name: Register the service
+  ansible.windows.win_command:
+    argv:
+      - "{{ ngcdb_agent_windows_dir }}\\ngcdb-agent.exe"
+      - service
+      - install
+      - -config
+      - "{{ ngcdb_agent_windows_config }}"
+  when: ngcdb_agent_service | bool and not ngcdb_agent_svc.exists
+  changed_when: true
+
+# The agent reads its config at start: a running one keeps the old token.
+- name: Restart the service on its new enrolment
+  ansible.windows.win_service:
+    name: ngcdb-agent
+    state: restarted
+  when:
+    - ngcdb_agent_service | bool
+    - ngcdb_agent_svc.exists
+    - ngcdb_agent_enrolled is changed
+
+- name: Start the service
+  ansible.windows.win_service:
+    name: ngcdb-agent
+    state: started
+  when: ngcdb_agent_service | bool
+
+- name: Read the installed version
+  ansible.windows.win_command:
+    argv: ["{{ ngcdb_agent_windows_dir }}\\ngcdb-agent.exe", version]
+  register: ngcdb_agent_installed
+  changed_when: false
+
+- name: Check the installed version
+  ansible.builtin.assert:
+    that: ngcdb_agent_installed.stdout is search(ngcdb_agent_tag ~ ' ')
+    fail_msg: "installed: {{ ngcdb_agent_installed.stdout }}; expected {{ ngcdb_agent_tag }}"
+    quiet: true
+  when: ngcdb_agent_tag is match('v[0-9]')

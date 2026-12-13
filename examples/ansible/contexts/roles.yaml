@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+kind: config_context
+name: role-web
+scope_kind: role
+scope_value: web
+data:
+  nginx:
+    worker_processes: 2
+    listen: [80, 443]
+---
+kind: config_context
+name: role-db
+scope_kind: role
+scope_value: db
+data:
+  postgres:
+    max_connections: 200
+    shared_buffers: 1GB
+  backup:
+    schedule: "01:00"
+---
+kind: config_context
+name: role-hypervisor
+description: Proxmox VE hosts (servers with role hypervisor)
+scope_kind: role
+scope_value: hypervisor
+data:
+  pve:
+    repository: no-subscription
+    ksm_enabled: true

@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Azure Logic Apps (Consumption) and the API connections they use.
+# A Logic App Standard is an App Service site
+# (site_kind logic_app), not a workflow here: it runs on a plan like a
+# function app. A workflow depends_on each connection it uses (hard when
+# its trigger uses it: no trigger, no run), the function apps and child
+# workflows it calls, and the Azure SQL databases its actions name. A
+# connection depends_on (hard) the database, storage account or Cosmos DB
+# account it connects to, when ngcdb has it. Definitions, connection
+# credentials and workflow parameters other than $connections are never
+# collected.
+kind: ci_type
+name: logic_app_workflow
+display_name: Logic App
+description: An Azure Logic App (Consumption) workflow.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, state, connector_apis, azure_location, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    state:
+      type: string
+      enum: [enabled, disabled, suspended]
+      x-ngcdb-labels:
+        enabled: Enabled
+        disabled: Disabled
+        suspended: Suspended
+      description: Whether the workflow runs. Suspended is Azure stopping it (a subscription disabled, say).
+      x-ngcdb-kinds: [observed]
+    sku_name:
+      type: string
+      description: The plan ("Consumption"), or the integration service environment's.
+      x-ngcdb-kinds: [observed]
+    trigger_types:
+      type: array
+      description: How its runs start, as the definition spells it ("Recurrence", "Request", "ApiConnection", …).
+      items:
+        type: string
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    connector_apis:
+      type: array
+      description: The managed connectors its connections are for ("sql", "office365", "servicebus", …).
+      items:
+        type: string
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    integration_account_id:
+      type: string
+      description: The integration account it uses for B2B (maps, schemas, partners), lower-cased.
+      x-ngcdb-kinds: [observed]
+    changed_at:
+      type: string
+      format: date-time
+      description: When the workflow's definition last changed, as Azure says.
+      x-ngcdb-kinds: [observed]
+---
+kind: ci_type
+name: api_connection
+display_name: API connection
+description: An Azure API connection (Microsoft.Web/connections), a managed connector's sign-in that Logic Apps use.
+identity_keys: [azure_resource_id]
+attribute_schema:
+  type: object
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Azure
+  x-ngcdb-facts: [environment, api_name, status, target, observed]
+  properties:
+    azure_resource_id:
+      x-ngcdb-use: azure_resource_id
+    azure_subscription_id:
+      x-ngcdb-use: azure_subscription_id
+    azure_subscription_name:
+      x-ngcdb-use: azure_subscription_name
+    azure_resource_group:
+      x-ngcdb-use: azure_resource_group
+    azure_location:
+      x-ngcdb-use: azure_location
+    azure_tags:
+      x-ngcdb-use: azure_tags
+    azure_provisioning_state:
+      x-ngcdb-use: azure_provisioning_state
+    environment:
+      x-ngcdb-use: environment
+    api_name:
+      type: string
+      description: The managed connector, as Azure names it ("sql", "azureblob", "office365", "servicebus", …).
+      x-ngcdb-kinds: [observed]
+    api_display_name:
+      type: string
+      x-ngcdb-kinds: [observed]
+    display_name:
+      type: string
+      description: The connection's own display name, often the account it signs in as.
+      x-ngcdb-kinds: [observed]
+    status:
+      type: string
+      description: Azure's status of the connection ("Connected", "Error", "Unauthenticated"). Not monitored, only reported.
+      x-ngcdb-kinds: [observed]
+    target:
+      type: string
+      description: What it connects to, when its settings say ("<server>/<database>" for SQL, the account for storage and Cosmos DB), also when that is not in ngcdb.
+      x-ngcdb-kinds: [observed]

@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+- name: Install the binary
+  ansible.builtin.copy:
+    src: "{{ ngcdb_agent_src }}/{{ ngcdb_agent_file }}"
+    dest: "{{ ngcdb_agent_linux_bin }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: ngcdb_agent_source == 'files'
+  notify: Restart ngcdb-agent
+
+# get_url skips the download when the installed binary already has the
+# checksum, and checks a new one before it replaces the old.
+- name: Download the binary from the server
+  ansible.builtin.get_url:
+    url: "{{ ngcdb_agent_download }}"
+    dest: "{{ ngcdb_agent_linux_bin }}"
+    checksum: "sha256:{{ ngcdb_agent_sha256 }}"
+    headers:
+      Authorization: "Bearer {{ _ngcdb_agent_download_token }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: ngcdb_agent_source == 'server'
+  register: ngcdb_agent_got
+  failed_when: false
+  no_log: true
+  notify: Restart ngcdb-agent
+
+- name: Refuse a failed download
+  ansible.builtin.assert:
+    that: not (ngcdb_agent_got.failed | default(false))
+    fail_msg: "{{ ngcdb_agent_download }}: {{ ngcdb_agent_got.msg | default('download failed') }}"
+    quiet: true
+  when: ngcdb_agent_source == 'server'
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: ngcdb-agent.service.j2
+    dest: /etc/systemd/system/ngcdb-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: ngcdb_agent_service | bool
+  notify: Restart ngcdb-agent
+
+- name: Look for an existing enrolment
+  ansible.builtin.stat:
+    path: "{{ ngcdb_agent_linux_config }}"
+  register: ngcdb_agent_cfg
+
+# A host enrolled with another server (one rebuilt, or moved to https)
+# enrols again: that one's token is no use here.
+- name: Read the server it is enrolled with
+  ansible.builtin.slurp:
+    src: "{{ ngcdb_agent_linux_config }}"
+  register: ngcdb_agent_cfg_raw
+  when: ngcdb_agent_cfg.stat.exists
+  no_log: true
+
+- name: Enrol the host
+  ansible.builtin.command:
+    argv: >-
+      {{ [ngcdb_agent_linux_bin, 'enrol', '-force', '-url', ngcdb_agent_url, '-config', ngcdb_agent_linux_config]
+         + (['-host', ngcdb_agent_host] if ngcdb_agent_host else [])
+         + (['-type', ngcdb_agent_type] if ngcdb_agent_type else []) }}
+  environment:
+    NGCDB_ENROL_TOKEN: "{{ ngcdb_agent_enrol_token | default('') }}"
+  # With ngcdb_agent_reenrol every host tries: one whose token the server
+  # no longer knows (a server rebuilt at the same URL) gets a new one, and
+  # one enrolled here already is refused (409) and keeps its config, as
+  # enrol writes it only on success.
+  when: >-
+    ngcdb_agent_reenrol | bool
+    or not ngcdb_agent_cfg.stat.exists
+    or (ngcdb_agent_cfg_raw.content | b64decode | from_json).url != ngcdb_agent_url
+  register: ngcdb_agent_enrolled
+  failed_when: >-
+    ngcdb_agent_enrolled.rc != 0
+    and not (ngcdb_agent_reenrol | bool and '409 Conflict' in ngcdb_agent_enrolled.stderr)
+  changed_when: ngcdb_agent_enrolled.rc == 0
+  no_log: true
+  notify: Restart ngcdb-agent
+
+- name: Enable and start the service
+  ansible.builtin.systemd_service:
+    name: ngcdb-agent
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: ngcdb_agent_service | bool
+
+- name: Read the installed version
+  ansible.builtin.command: "{{ ngcdb_agent_linux_bin }} version"
+  register: ngcdb_agent_installed
+  changed_when: false
+
+- name: Check the installed version
+  ansible.builtin.assert:
+    that: ngcdb_agent_installed.stdout is search(ngcdb_agent_tag ~ ' ')
+    fail_msg: "installed: {{ ngcdb_agent_installed.stdout }}; expected {{ ngcdb_agent_tag }}"
+    quiet: true
+  # A server built from a checkout says "dev"; its build was checked by checksum.
+  when: ngcdb_agent_tag is match('v[0-9]')

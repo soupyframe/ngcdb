@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A physical server's out-of-band management controller: Dell iDRAC, HPE
+# iLO, Lenovo XClarity Controller or a plain IPMI BMC. One vendor-neutral
+# type, the product an attribute
+# (docs/requirements/server-management-controllers.md). It has its own MAC,
+# address, firmware and licence, and fails on its own, so it is a CI that
+# manages its server (no impact either way) rather than an attribute of it.
+#
+# Name it after its server with a suffix (hv-01-idrac), so the two sort
+# together. The address has format ipv4/ipv6, so IPAM counts it and the
+# management prefix's sweep sees a known CI, not an unknown address.
+#
+# No controller credentials are stored, ever: not a username, password or
+# default-password flag. A collector that logs in holds its own read-only
+# account in its own environment file.
+kind: ci_type
+name: management_controller
+display_name: Management controller
+description: An out-of-band management controller (iDRAC, iLO, XClarity, BMC) in a physical server.
+identity_keys: [mac_address, fqdn, name]
+attribute_schema:
+  type: object
+  # A detail of its server, like a host's ports.
+  x-ngcdb-detail: true
+  # The tiles under the name on a CI's page (placement: the server it manages).
+  x-ngcdb-facts: [product, address, placement, firmware_version, observed]
+  properties:
+    product:
+      type: string
+      description: The kind of controller.
+      enum: [idrac, ilo, xcc, ipmi]
+      x-ngcdb-labels:
+        idrac: iDRAC
+        ilo: iLO
+        xcc: XClarity Controller
+        ipmi: IPMI BMC
+    address:
+      type: string
+      description: The controller's own IP address, usually on a management network. Declared (intended) and reported (observed), so a renumbering shows as drift.
+      anyOf:
+        - format: ipv4
+        - format: ipv6
+    fqdn:
+      type: string
+      description: The controller's DNS name, for example hv-01-idrac.example.local.
+      pattern: '^[A-Za-z0-9.-]+$'
+    mac_address:
+      type: string
+      description: The controller's own MAC address, its hardware identity.
+      pattern: '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+      x-ngcdb-kinds: [observed]
+    address_source:
+      type: string
+      description: How the controller got its address.
+      enum: [static, dhcp]
+      x-ngcdb-labels:
+        static: Static
+        dhcp: DHCP
+      x-ngcdb-kinds: [observed]
+    firmware_version:
+      type: string
+      description: The controller's firmware version, compared as a version (a policy can require ge a minimum).
+      x-ngcdb-compare: version
+      x-ngcdb-kinds: [observed]
+    model:
+      type: string
+      description: The controller model as it reports it, for example iDRAC9.
+      x-ngcdb-kinds: [observed]
+    license:
+      type: string
+      description: The licence tier as the controller reports it, for example Enterprise.
+      x-ngcdb-kinds: [observed]
+    manufacturer:
+      type: string
+      description: The controller's manufacturer as IPMI reports it.
+      x-ngcdb-kinds: [observed]
+    environment:
+      x-ngcdb-use: environment

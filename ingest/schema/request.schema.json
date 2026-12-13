@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/soupyframe/ngcdb/ingest/schema/request.schema.json",
+  "title": "ngcdb ingest request",
+  "description": "Body of POST /api/ingest/{source}. {source} names the collector (^[a-z0-9][a-z0-9_.-]{0,62}$) and is recorded in change_log. The server rejects unknown fields. Attribute values are checked against each CI type's own schema on the server, so this schema only fixes the envelope. Go types: github.com/soupyframe/ngcdb/ingest.Request.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "items"],
+  "properties": {
+    "mode": {
+      "description": "snapshot: the items are the full truth for the scope; CIs this source reported for the same scope before but missed by several snapshots in a row go stale. delta: upsert the items and mark nothing stale.",
+      "enum": ["snapshot", "delta"]
+    },
+    "scope": {
+      "description": "What this request covers, for example {\"cluster\": \"pve-a\"}. Stale detection is per (source, scope). If ci_type is set, every item must be of that type.",
+      "type": ["object", "null"],
+      "additionalProperties": { "type": "string" },
+      "properties": {
+        "ci_type": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+      }
+    },
+    "items": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "if": { "properties": { "mode": { "const": "snapshot" } } },
+  "then": {
+    "description": "A snapshot needs a non-empty scope, so ngcdb knows what missing items mean.",
+    "required": ["scope"],
+    "properties": { "scope": { "type": "object", "minProperties": 1 } }
+  },
+  "$defs": {
+    "typeName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "identity": {
+      "description": "Candidate identity values by attribute key. The CI type's ordered identity_keys decide which are tried; the first that matches an existing CI wins. The pseudo-key name matches the CI's name. Values are any JSON (usually strings) and are also stored as observed attributes, except name.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+    },
+    "item": {
+      "description": "One observed CI. A failed item (unknown type, invalid value, no usable identity) fails alone; the rest of the request is still applied.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "identity"],
+      "properties": {
+        "type": { "$ref": "#/$defs/typeName" },
+        "name": {
+          "description": "Label for a new CI (default: the first string identity value). Not an identity: to match on name, put name in identity.",
+          "type": "string"
+        },
+        "identity": { "$ref": "#/$defs/identity" },
+        "observed": {
+          "description": "Observed attribute values, each validated against the type's schema.",
+          "type": ["object", "null"],
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+        },
+        "relationships": {
+          "description": "Edges from this CI. They replace this source's previous observed edges from it. In delta mode, absent or null leaves them alone and [] clears them; in snapshot mode no edges means none.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/edge" }
+        },
+        "keep": {
+          "description": "Observed keys the sender could not read this time. In a snapshot, this source's values for keys left out of observed are removed, except for these, which keep their previous values. A delta removes nothing.",
+          "type": ["array", "null"],
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+        },
+        "packages": {
+          "description": "Packages installed on this CI. A list replaces this source's previous list for the CI. Absent or null leaves it alone in both modes; [] clears it.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/package" }
+        },
+        "when_linked": {
+          "description": "Relationship types: the item is written only if one of its edges of these types resolves to an existing CI; otherwise it is skipped (result skipped, not an error), and in a snapshot a CI it made before goes stale. Edges are checked against CIs that exist when the item is processed. Added in this version of the contract.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/typeName" }
+        },
+        "incoming": {
+          "description": "Relationship types whose edges into this CI the item reports, as edges with from instead of to. They replace this source's previous observed edges of those types into the CI, under the same rule as the item's other edges; types not listed are left alone. Added in this version of the contract.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/typeName" }
+        }
+      }
+    },
+    "package": {
+      "description": "One installed package. version is the full string the package manager reports, epoch and release included, for example 1:3.0.7-27.el9.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "arch": { "type": "string", "maxLength": 512 },
+        "repo": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "edge": {
+      "description": "An observed relationship from the enclosing item to a CI found by type and identity (possibly another item in this request), by address, or by name; or, with from instead of to, from such a CI to the item. A failed edge is reported but does not fail its item; an edge by address or name that finds no single target is listed as unresolved (a name no CI has is skipped silently).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "oneOf": [
+        { "required": ["to"], "not": { "required": ["from"] } },
+        { "required": ["from"], "not": { "required": ["to"] } }
+      ],
+      "properties": {
+        "type": { "$ref": "#/$defs/typeName", "description": "Relationship type, for example runs_on." },
+        "from": {
+          "description": "Makes the edge point into the item: from the CI found by type and identity, or by type and name, to the item's CI. The relationship type must be in the item's incoming. By name it finds only a CI with an intended edge of this type to the item's CI (an application a person placed on this host); a name no such CI has is skipped silently, several are listed as ambiguous. Added in this version of the contract.",
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [
+            { "required": ["type", "identity"], "not": { "required": ["name"] } },
+            { "required": ["type", "name"], "not": { "required": ["identity"] } }
+          ],
+          "properties": {
+            "type": { "$ref": "#/$defs/typeName", "description": "The other CI's type." },
+            "identity": { "$ref": "#/$defs/identity" },
+            "name": { "description": "A name the other CI is known by (its own, or a key its type's x-ngcdb-name-keys lists), ignoring case.", "type": "string", "minLength": 1 }
+          }
+        },
+        "to": {
+          "description": "The target: identity, address or name (address and name were added in this version of the contract; older servers reject them).",
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [
+            { "required": ["type", "identity"], "not": { "anyOf": [{ "required": ["address"] }, { "required": ["name"] }] } },
+            { "required": ["address"], "not": { "anyOf": [{ "required": ["identity"] }, { "required": ["name"] }] } },
+            { "required": ["type", "name"], "not": { "anyOf": [{ "required": ["identity"] }, { "required": ["address"] }] } }
+          ],
+          "properties": {
+            "type": { "$ref": "#/$defs/typeName", "description": "The target's CI type. Optional for a target by address: the target is then the one CI using the address whose type the relationship type allows (added in this version of the contract)." },
+            "identity": { "$ref": "#/$defs/identity" },
+            "address": {
+              "description": "An IP address the sender connects to. The server finds the CIs that use it (address records and IP attributes), then the CI of this type linked to one of them by the type's x-ngcdb-address-via relationship, for example the endpoint that listens_on that host.",
+              "type": "string",
+              "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+            },
+            "name": {
+              "description": "A CI name, compared case-insensitively, for a sender that knows only what the target is called (a process name, say). Among the non-retired CIs of this type known by that name (their own name, or a key the type's x-ngcdb-name-keys lists, such as an application's processes), one placed (the type's x-ngcdb-placed-via relationship) on a CI this item's edges by identity point to wins; failing that, the only one with that name if it is placed nowhere.",
+              "type": "string",
+              "minLength": 1
+            },
+            "match": {
+              "description": "With address: attribute values the target must have (intended, else observed), for example {\"protocol\": \"tcp\", \"port\": 5432}. With name: values that rule a CI out only if it has the attribute and its value neither equals nor (a list) contains the match value, for example {\"listen_ports\": 5432}.",
+              "type": "object",
+              "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            }
+          }
+        },
+        "attributes": {
+          "description": "Edge attributes, validated against the relationship type's schema.",
+          "type": ["object", "null"]
+        },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

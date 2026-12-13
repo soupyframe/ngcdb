@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Relationship types for the infra pack.
+kind: relationship_type
+name: runs_on
+inverse_name: hosts
+description: A VM runs on exactly one server (a hypervisor host); an App Service app runs on its plan.
+from_types: [vm, app_service_site]
+to_types: [server, app_service_plan]
+cardinality: many_to_one
+layer: virtual
+impact:
+  direction: to_from
+  mode: full
+---
+kind: relationship_type
+name: secured_by
+inverse_name: secures
+description: A host or service presents this certificate.
+from_types: [vm, server]
+to_types: [certificate]
+cardinality: many_to_many
+layer: application
+impact:
+  direction: to_from
+  mode: degraded
+attribute_schema:
+  type: object
+  properties:
+    port:
+      type: integer
+      minimum: 1
+      maximum: 65535
+---
+kind: relationship_type
+name: deployed_on
+inverse_name: hosts_applications
+description: An application runs on a host or in a container, or on several (an application cluster); a failover cluster instance runs on a cluster of nodes.
+from_types: [application]
+to_types: [vm, server, cluster, container]
+cardinality: many_to_many
+layer: application
+impact:
+  direction: to_from
+  mode: redundant
+---
+kind: relationship_type
+name: depends_on
+inverse_name: depended_on_by
+description: An application or service needs another, a database, a virtual address, a container or an Azure resource to work (a function app its storage account, a Logic App its API connections and a connection its database, an API in API Management its backend, a Logic App the queue or topic it uses, a queue the one it forwards to, an event handler its Event Grid topic and a system topic its source, anything the service principal it signs in as). Degraded by default; an edge with impact full says the dependent can't run without it.
+from_types: [application, service, app_service_site, vm, aks_cluster, logic_app_workflow, api_connection, api_management_api, servicebus_entity, event_grid_topic]
+to_types: [application, service, database, vip, container, app_service_site, aks_cluster, storage_account, azure_sql_server, cosmosdb_account, service_principal, logic_app_workflow, api_connection, api_management_api, servicebus_namespace, servicebus_entity, event_grid_topic]
+cardinality: many_to_many
+layer: service
+impact:
+  direction: to_from
+  mode: degraded
+attribute_schema:
+  type: object
+  properties:
+    port:
+      type: integer
+      minimum: 1
+      maximum: 65535
+      description: The port the dependent connects to, if it is a network dependency.
+    impact:
+      type: string
+      enum: [full, degraded]
+      x-ngcdb-impact-mode: true
+      x-ngcdb-labels:
+        full: Hard dependency
+        degraded: Soft dependency
+      description: Overrides the relationship type's impact for this one dependency. Hard when the dependent can't run without it.
+# Observed traffic rolls up to depends_on (GET /api/rollups), and is compared
+# with the declared edges (GET /api/edge-drift). A host's connection is
+# seen from either side: its own agent's connects_to, or the listening
+# host's agent's consumed_by (read backwards: the host consumes the
+# endpoint). Applications and services are placed on hosts, so every
+# application on a host that connects is taken to depend on what it
+# reaches: the agent doesn't tell which application a connection is from.
+rollups:
+  - name: host
+    description: A host connects to a port another host listens on.
+    from_types: [vm, server]
+    to_types: [vm, server]
+    path: [connects_to|consumes, listens_on]
+  - name: application
+    description: A host an application is deployed on connects to a port another application exposes.
+    from_types: [application]
+    to_types: [application]
+    path: [deployed_on, connects_to|consumes, exposed_by]
+  - name: service
+    description: An application of one service reaches an application of another.
+    from_types: [service]
+    to_types: [service]
+    path: [depends_on, deployed_on, connects_to|consumes, exposed_by, depended_on_by]
+# collect-azure reads its depends_on edges from the resources' own
+# configuration (a function app's storage account, a system topic's
+# source), so they count as declared: edge drift doesn't ask anyone to
+# declare them again. The agent's, inferred from traffic, still do.
+declared_by: [azure]
+---
+kind: relationship_type
+name: backed_up_to
+inverse_name: holds_backups_of
+description: A VM has backups on this datastore (observed from the cluster's backup storages).
+from_types: [vm]
+to_types: [backup_datastore]
+cardinality: many_to_many
+layer: virtual
+impact:
+  direction: to_from
+  mode: none
+attribute_schema:
+  type: object
+  properties:
+    storages:
+      type: array
+      description: The Proxmox VE storage names the backups were listed through.
+      items:
+        type: string
+      x-ngcdb-compare: set
+---
+kind: relationship_type
+name: listens_on
+inverse_name: endpoints
+description: An endpoint is a socket listening on this host (observed by the agent).
+from_types: [endpoint]
+to_types: [vm, server]
+cardinality: many_to_one
+layer: network
+impact:
+  direction: to_from
+  mode: full
+---
+# Observed traffic carries no impact: the agent sees which host connects,
+# not which process, so a degraded host would pass impact on to every port
+# it listens on and every host that talks to those, until most of the
+# estate is "degraded". Traffic feeds roll-ups and edge drift instead;
+# impact follows the depends_on edges declared from them.
+kind: relationship_type
+name: consumed_by
+inverse_name: consumes
+description: A host connects to this endpoint (observed by the agent); read from the host, it consumes the endpoint.
+from_types: [endpoint]
+to_types: [vm, server]
+cardinality: many_to_many
+layer: network
+impact:
+  direction: from_to
+  mode: none
+attribute_schema:
+  type: object
+  properties:
+    processes:
+      type: array
+      description: The consumer host's processes that connect, where the agent could see them.
+      items:
+        type: string
+      uniqueItems: true
+      x-ngcdb-compare: set
+---
+# No impact, like consumed_by (see there).
+kind: relationship_type
+name: connects_to
+inverse_name: connected_from
+description: A host connects to this endpoint (observed by the host's own agent, which names the endpoint by address and port); read from the endpoint, the host is connected from.
+from_types: [vm, server]
+to_types: [endpoint]
+cardinality: many_to_many
+layer: network
+impact:
+  direction: to_from
+  mode: none
+attribute_schema:
+  type: object
+  properties:
+    processes:
+      type: array
+      description: The host's processes that connect, where the agent could see them.
+      items:
+        type: string
+      uniqueItems: true
+      x-ngcdb-compare: set
+---
+kind: relationship_type
+name: exposed_by
+inverse_name: exposes
+description: The application whose process listens on this endpoint; read from the application, it exposes the endpoint.
+from_types: [endpoint]
+to_types: [application]
+cardinality: many_to_one
+layer: application
+impact:
+  direction: to_from
+  mode: full
+---
+# docs/modelling.md, section 6: databases, clusters and virtual addresses.
+kind: relationship_type
+name: hosted_in
+inverse_name: hosts_databases
+description: A database lives in this server instance, in the availability group that moves it between instances, or in an Azure SQL server or Cosmos DB account.
+from_types: [database]
+to_types: [application, cluster, azure_sql_server, cosmosdb_account]
+cardinality: many_to_one
+layer: application
+impact:
+  direction: to_from
+  mode: full
+---
+# An API published on an Azure API Management instance (collect-azure):
+# the instance failing takes every API on it down.
+kind: relationship_type
+name: published_on
+inverse_name: publishes
+description: An API is published on this API gateway (an Azure API Management instance).
+from_types: [api_management_api]
+to_types: [api_management_service]
+cardinality: many_to_one
+layer: application
+impact:
+  direction: to_from
+  mode: full
+---
+# A queue or topic in an Azure Service Bus namespace (collect-azure): the
+# namespace failing takes every queue and topic in it down.
+kind: relationship_type
+name: in_namespace
+inverse_name: namespace_of
+description: A queue or topic is in this messaging namespace (an Azure Service Bus namespace).
+from_types: [servicebus_entity]
+to_types: [servicebus_namespace]
+cardinality: many_to_one
+layer: application
+impact:
+  direction: to_from
+  mode: full
+---
+# Redundant: a member failing degrades the cluster; losing every member
+# takes it down fully.
+kind: relationship_type
+name: has_member
+inverse_name: member_of
+description: The cluster fails over between these instances or hosts.
+from_types: [cluster]
+to_types: [application, vm, server]
+cardinality: many_to_many
+layer: application
+impact:
+  direction: to_from
+  mode: redundant
+---
+kind: relationship_type
+name: fronts
+inverse_name: fronted_by
+description: A virtual address leads to this cluster or instance; with nothing behind it, the address serves nothing.
+from_types: [vip]
+to_types: [cluster, application]
+cardinality: many_to_one
+layer: network
+impact:
+  direction: to_from
+  mode: full
+---
+kind: relationship_type
+name: routes_to
+inverse_name: routed_from
+description: A load balancer's virtual address sends traffic to this application or service (its backends).
+from_types: [vip]
+to_types: [application, service]
+cardinality: many_to_many
+layer: network
+impact:
+  direction: to_from
+  mode: redundant
+attribute_schema:
+  type: object
+  properties:
+    port:
+      type: integer
+      minimum: 1
+      maximum: 65535
+      description: The port on the virtual address that leads to this backend, when it serves several.
+---
+# Where the address is now: observed, to be replaced on every failover, so
+# change_log holds the failover history. Never carries impact: the node
+# going down moves the address, it doesn't take it down. No collector
+# reports it yet (ngcdb-agent does not detect floating addresses); never
+# declare it as an intended edge, or a failover would show as drift.
+kind: relationship_type
+name: held_by
+inverse_name: holds
+description: The node that holds this virtual address at the moment.
+from_types: [vip]
+to_types: [vm, server]
+cardinality: many_to_one
+layer: network
+impact:
+  direction: none
+  mode: none
+---
+kind: relationship_type
+name: container_on
+inverse_name: containers
+description: A container runs on this host (observed by the host's ngcdb-agent from its container engine).
+from_types: [container]
+to_types: [vm, server]
+cardinality: many_to_one
+layer: virtual
+impact:
+  direction: to_from
+  mode: full
+---
+kind: relationship_type
+name: manages
+inverse_name: managed_by
+description: An out-of-band management controller (iDRAC, iLO, BMC) in this server. No impact either way; the controller is how people reach a server that is down.
+from_types: [management_controller]
+to_types: [server]
+cardinality: one_to_one
+layer: physical
+impact:
+  direction: none
+  mode: none

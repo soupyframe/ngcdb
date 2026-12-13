@@ -1,0 +1,479 @@
+[
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Web/serverfarms/plan-shop",
+    "name": "plan-shop",
+    "type": "microsoft.web/serverfarms",
+    "kind": "linux",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev", "owner": "team-a"},
+    "sku": {"name": "P1v3", "tier": "PremiumV3", "size": "P1v3", "family": "Pv3", "capacity": 2},
+    "properties": {"status": "Ready", "reserved": true, "zoneRedundant": false, "numberOfSites": 2, "numberOfWorkers": 2, "maximumElasticWorkerCount": 1, "provisioningState": "Succeeded"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Web/sites/shop-web",
+    "name": "shop-web",
+    "type": "microsoft.web/sites",
+    "kind": "app,linux",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {
+      "state": "Running",
+      "enabled": true,
+      "defaultHostName": "shop-web.azurewebsites.net",
+      "hostNames": ["shop-web.azurewebsites.net", "Shop.example.com"],
+      "httpsOnly": true,
+      "publicNetworkAccess": "Enabled",
+      "serverFarmId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/RG-SHOP/providers/Microsoft.Web/serverFarms/plan-shop",
+      "virtualNetworkSubnetId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-dev/subnets/AppIntegration",
+      "siteConfig": {"linuxFxVersion": "PYTHON|3.11", "windowsFxVersion": null}
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Web/sites/shop-func",
+    "name": "shop-func",
+    "type": "microsoft.web/sites",
+    "kind": "functionapp,linux",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": null,
+    "properties": {
+      "state": "Running",
+      "enabled": true,
+      "defaultHostName": "shop-func.azurewebsites.net",
+      "hostNames": ["shop-func.azurewebsites.net"],
+      "httpsOnly": false,
+      "serverFarmId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Web/serverfarms/plan-shop",
+      "siteConfig": null,
+      "siteProperties": {"properties": [{"name": "LinuxFxVersion", "value": "DOTNET-ISOLATED|8.0"}, {"name": "WindowsFxVersion", "value": null}]}
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Storage/storageAccounts/stshop01",
+    "name": "stshop01",
+    "type": "microsoft.storage/storageaccounts",
+    "kind": "StorageV2",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": {"name": "Standard_LRS", "tier": "Standard"},
+    "properties": {
+      "provisioningState": "Succeeded",
+      "accessTier": "Hot",
+      "isHnsEnabled": false,
+      "supportsHttpsTrafficOnly": true,
+      "minimumTlsVersion": "TLS1_2",
+      "allowBlobPublicAccess": false,
+      "publicNetworkAccess": "Enabled",
+      "networkAcls": {"defaultAction": "Allow", "bypass": "AzureServices"},
+      "primaryEndpoints": {"blob": "https://stshop01.blob.core.windows.net/"}
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.ContainerService/managedClusters/aks-shop",
+    "name": "aks-shop",
+    "type": "microsoft.containerservice/managedclusters",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": {"name": "Base", "tier": "Standard"},
+    "properties": {
+      "provisioningState": "Succeeded",
+      "powerState": {"code": "Running"},
+      "kubernetesVersion": "1.30",
+      "currentKubernetesVersion": "1.30.4",
+      "fqdn": "aks-shop-dns-00000000.hcp.westeurope.azmk8s.io",
+      "nodeResourceGroup": "MC_rg-shop_aks-shop_westeurope",
+      "networkProfile": {"networkPlugin": "azure", "networkPolicy": "calico"},
+      "agentPoolProfiles": [
+        {"name": "user1", "mode": "User", "vmSize": "Standard_D8s_v5", "count": 0, "enableAutoScaling": false, "osType": "Linux", "osSKU": "Ubuntu", "orchestratorVersion": "1.30.4", "powerState": {"code": "Running"}},
+        {"name": "system", "mode": "System", "vmSize": "Standard_D4s_v5", "count": 3, "minCount": 3, "maxCount": 5, "enableAutoScaling": true, "osType": "Linux", "osSKU": "AzureLinux", "orchestratorVersion": "1.30", "currentOrchestratorVersion": "1.30.4", "availabilityZones": ["3", "1", "2"], "powerState": {"code": "Running"}, "vnetSubnetID": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-dev/subnets/AKS"}
+      ]
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Compute/virtualMachines/app01",
+    "name": "app01",
+    "type": "microsoft.compute/virtualmachines",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": null,
+    "properties": {
+      "provisioningState": "Succeeded",
+      "vmId": "11111111-2222-3333-4444-555555555555",
+      "hardwareProfile": {"vmSize": "Standard_D2s_v5"},
+      "osProfile": {"computerName": "app01"},
+      "storageProfile": {"osDisk": {"osType": "Linux"}},
+      "extended": {"instanceView": {"powerState": {"code": "PowerState/running", "displayStatus": "VM running"}}}
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Compute/virtualMachines/app02",
+    "name": "app02",
+    "type": "microsoft.compute/virtualmachines",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {
+      "provisioningState": "Succeeded",
+      "vmId": "66666666-7777-8888-9999-AAAAAAAAAAAA",
+      "hardwareProfile": {"vmSize": "Standard_B2s"},
+      "extended": {"instanceView": {"powerState": {"code": "PowerState/deallocating"}}}
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Network/networkInterfaces/app01-nic2",
+    "name": "app01-nic2",
+    "type": "microsoft.network/networkinterfaces",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {
+      "primary": false,
+      "macAddress": "00-0D-3A-00-00-02",
+      "virtualMachine": {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Compute/virtualMachines/app01"},
+      "ipConfigurations": [{"name": "ipconfig1", "properties": {"privateIPAddress": "192.0.2.20"}}]
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Network/networkInterfaces/app01-nic",
+    "name": "app01-nic",
+    "type": "microsoft.network/networkinterfaces",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {
+      "primary": true,
+      "macAddress": "00-0D-3A-00-00-01",
+      "virtualMachine": {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/RG-SHOP/providers/Microsoft.Compute/virtualMachines/APP01"},
+      "ipConfigurations": [{"name": "ipconfig1", "properties": {"privateIPAddress": "192.0.2.10"}}, {"name": "ipconfig2", "properties": {"privateIPAddress": "192.0.2.11"}}]
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Network/networkInterfaces/unattached-nic",
+    "name": "unattached-nic",
+    "type": "microsoft.network/networkinterfaces",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {"primary": false, "macAddress": "", "ipConfigurations": [{"properties": {"privateIPAddress": "192.0.2.99"}}]}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000c3/resourceGroups/rg-other/providers/Microsoft.Storage/storageAccounts/stother01",
+    "name": "stother01",
+    "type": "microsoft.storage/storageaccounts",
+    "kind": "StorageV2",
+    "location": "northeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000c3",
+    "tags": null,
+    "sku": {"name": "Standard_ZRS"},
+    "properties": {"provisioningState": "Succeeded"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-shop",
+    "name": "sql-shop",
+    "type": "microsoft.sql/servers",
+    "kind": "v12.0",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": null,
+    "properties": {"fullyQualifiedDomainName": "sql-shop.database.windows.net", "version": "12.0", "state": "Ready", "publicNetworkAccess": "Disabled", "minimalTlsVersion": "1.2", "administratorLogin": "sqladmin", "administrators": {"administratorType": "ActiveDirectory", "azureADOnlyAuthentication": true, "login": "sql-admins"}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-shop/databases/shopdb",
+    "name": "shopdb",
+    "type": "microsoft.sql/servers/databases",
+    "kind": "v12.0,user,vcore,serverless",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": {"name": "GP_S_Gen5", "tier": "GeneralPurpose", "family": "Gen5", "capacity": 2},
+    "properties": {"status": "Online", "collation": "SQL_Latin1_General_CP1_CI_AS", "maxSizeBytes": 34359738368, "zoneRedundant": false, "currentBackupStorageRedundancy": "Geo", "requestedBackupStorageRedundancy": "Geo", "provisioningState": "Succeeded"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-shop/databases/master",
+    "name": "master",
+    "type": "microsoft.sql/servers/databases",
+    "kind": "v12.0,system",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": {"name": "System", "tier": "System"},
+    "properties": {"status": "Online"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-shop/databases/orders",
+    "name": "orders",
+    "type": "microsoft.sql/servers/databases",
+    "kind": "v12.0,user,pool",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": {"name": "ElasticPool", "tier": "Standard"},
+    "properties": {"status": "Online", "elasticPoolId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/servers/sql-shop/elasticPools/pool-shop", "maxSizeBytes": 268435456000}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/managedInstances/sqlmi-shop",
+    "name": "sqlmi-shop",
+    "type": "microsoft.sql/managedinstances",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": {"name": "GP_Gen5", "tier": "GeneralPurpose"},
+    "properties": {"fullyQualifiedDomainName": "sqlmi-shop.0000aaaa.database.windows.net", "state": "Ready", "vCores": 8, "storageSizeInGB": 256, "licenseType": "BasePrice", "minimalTlsVersion": "1.2", "subnetId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop/subnets/SQLMI"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.Sql/managedInstances/sqlmi-shop/databases/ledger",
+    "name": "ledger",
+    "type": "microsoft.sql/managedinstances/databases",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {"status": "Online", "collation": "SQL_Latin1_General_CP1_CI_AS"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-shop",
+    "name": "cosmos-shop",
+    "type": "microsoft.documentdb/databaseaccounts",
+    "kind": "GlobalDocumentDB",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {"documentEndpoint": "https://cosmos-shop.documents.azure.com:443/", "consistencyPolicy": {"defaultConsistencyLevel": "Session"}, "writeLocations": [{"locationName": "West Europe", "failoverPriority": 0}], "readLocations": [{"locationName": "North Europe", "failoverPriority": 1}, {"locationName": "West Europe", "failoverPriority": 0}], "enableMultipleWriteLocations": false, "enableAutomaticFailover": true, "publicNetworkAccess": "Enabled", "disableLocalAuth": true, "minimalTlsVersion": "Tls12", "backupPolicy": {"type": "Continuous"}, "enableFreeTier": false, "capabilities": [{"name": "EnableServerless"}], "provisioningState": "Succeeded"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-data/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-sessions",
+    "name": "cosmos-sessions",
+    "type": "microsoft.documentdb/databaseaccounts",
+    "kind": "MongoDB",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {"documentEndpoint": "https://cosmos-sessions.documents.azure.com:443/", "consistencyPolicy": {"defaultConsistencyLevel": "Eventual"}, "capabilities": [{"name": "EnableMongo"}], "disableLocalAuth": false}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop",
+    "name": "vnet-shop",
+    "type": "microsoft.network/virtualnetworks",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": null,
+    "sku": null,
+    "properties": {
+      "addressSpace": {"addressPrefixes": ["198.18.0.0/16", "198.19.0.0/24", "2001:db8:20::/64", "not-a-cidr"]},
+      "subnets": [
+        {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop/subnets/app", "name": "app", "properties": {"addressPrefix": "198.18.1.0/24"}},
+        {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop/subnets/data", "name": "data", "properties": {"addressPrefixes": ["198.18.2.0/27", "198.19.0.0/26"]}},
+        {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop/subnets/v6", "name": "v6", "properties": {"addressPrefix": "2001:db8:20::/64"}}
+      ]
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-sql",
+    "name": "conn-sql",
+    "type": "microsoft.web/connections",
+    "kind": "V1",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"displayName": "shop database", "overallStatus": "Connected", "statuses": [{"status": "Connected"}],
+      "api": {"name": "sql", "displayName": "SQL Server", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/sql", "type": "Microsoft.Web/locations/managedApis"},
+      "parameterValues": {"server": "SQL-SHOP.database.windows.net", "database": "shopdb", "authType": "basic", "username": "flow"}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-blob",
+    "name": "conn-blob",
+    "type": "microsoft.web/connections",
+    "kind": "V1",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"displayName": "exports", "statuses": [{"status": "Connected"}],
+      "api": {"name": "azureblob", "displayName": "Azure Blob Storage", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/azureblob"},
+      "parameterValues": {"accountName": "stshop01"}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-o365",
+    "name": "conn-o365",
+    "type": "microsoft.web/connections",
+    "kind": "V1",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"displayName": "orders@example.com", "statuses": [{"status": "Error", "target": "token"}],
+      "api": {"name": "office365", "displayName": "Office 365 Outlook", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/office365"}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Logic/workflows/wf-orders",
+    "name": "wf-orders",
+    "type": "microsoft.logic/workflows",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": null,
+    "properties": {
+      "provisioningState": "Succeeded",
+      "state": "Enabled",
+      "changedTime": "2026-11-30T09:15:02.1234567Z",
+      "accessEndpoint": "https://prod-12.westeurope.logic.azure.com:443/workflows/0a1b2c3d4e5f",
+      "sku": {"name": "Standard"},
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "triggers": {
+          "When_a_new_email_arrives": {"type": "ApiConnection",
+            "inputs": {"host": {"connection": {"name": "@parameters('$connections')['office365']['connectionId']"}}, "method": "get", "path": "/v2/Mail/OnNewEmail"}}
+        },
+        "actions": {
+          "Call_scoring": {"type": "Http", "inputs": {"method": "POST", "uri": "https://score.example.com/", "headers": {"Authorization": "fake~secret~text~not~real"}}},
+          "Process": {"type": "Scope", "actions": {
+            "Is_order": {"type": "If", "expression": {},
+              "actions": {"Score": {"type": "Function", "inputs": {"function": {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Web/sites/shop-func/functions/Score"}}}},
+              "else": {"actions": {"Archive": {"type": "Workflow", "inputs": {"host": {"triggerName": "manual", "workflow": {"id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Logic/workflows/wf-archive"}}}}}}
+            },
+            "Each_line": {"type": "Foreach", "foreach": "@body('x')", "actions": {
+              "Insert_row": {"type": "ApiConnection", "inputs": {"host": {"connection": {"name": "@parameters('$connections')['sql_1']['connectionId']"}}, "method": "post",
+                "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('sql-shop.database.windows.net'))},@{encodeURIComponent(encodeURIComponent('orders'))}/tables/@{encodeURIComponent(encodeURIComponent('[dbo].[lines]'))}/items"}},
+              "Default_db": {"type": "ApiConnection", "inputs": {"host": {"connection": {"name": "@parameters('$connections')['sql']['connectionId']"}}, "method": "post",
+                "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('default'))},@{encodeURIComponent(encodeURIComponent('default'))}/procedures/x"}},
+              "Dynamic": {"type": "Workflow", "inputs": {"host": {"workflow": {"id": "@variables('target')"}}}}
+            }}
+          }}
+        }
+      },
+      "parameters": {
+        "apiKey": {"value": "fake~secret~text~not~real"},
+        "$connections": {"value": {
+          "office365": {"connectionId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-o365", "connectionName": "conn-o365", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/office365"},
+          "sql": {"connectionId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-sql", "connectionName": "conn-sql", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/sql"},
+          "sql_1": {"connectionId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/CONN-SQL", "connectionName": "conn-sql", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/sql"}
+        }}
+      }
+    }
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Logic/workflows/wf-archive",
+    "name": "wf-archive",
+    "type": "microsoft.logic/workflows",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"state": "Disabled", "definition": {"triggers": {"manual": {"type": "Request", "kind": "Http"}},
+      "actions": {"Save": {"type": "ApiConnection", "inputs": {"host": {"connection": {"name": "@parameters('$connections')['azureblob']['connectionId']"}}, "path": "/x"}}}},
+      "parameters": {"$connections": {"value": {"azureblob": {"connectionId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-blob", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/azureblob"}}}}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-api/providers/Microsoft.ApiManagement/service/apim-shop",
+    "name": "apim-shop",
+    "type": "microsoft.apimanagement/service",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": {"name": "Developer", "capacity": 1},
+    "properties": {"provisioningState": "Succeeded", "gatewayUrl": "https://apim-shop.azure-api.net",
+      "developerPortalUrl": "https://apim-shop.developer.azure-api.net", "publisherEmail": "someone@example.com",
+      "hostnameConfigurations": [{"type": "Proxy", "hostName": "apim-shop.azure-api.net"}, {"type": "Proxy", "hostName": "API.example.com"}, {"type": "DeveloperPortal", "hostName": "portal.example.com"}],
+      "publicIPAddresses": ["203.0.113.40"], "privateIPAddresses": ["192.0.2.40"],
+      "virtualNetworkType": "External", "virtualNetworkConfiguration": {"subnetResourceId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet-shop/subnets/APIM"},
+      "platformVersion": "stv2", "publicNetworkAccess": "Enabled",
+      "additionalLocations": [{"location": "North Europe"}]}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-msg/providers/Microsoft.ServiceBus/namespaces/sb-shop",
+    "name": "sb-shop",
+    "type": "microsoft.servicebus/namespaces",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "sku": {"name": "Standard", "tier": "Standard"},
+    "properties": {"provisioningState": "Succeeded", "status": "Active",
+      "serviceBusEndpoint": "https://sb-shop.servicebus.windows.net:443/",
+      "zoneRedundant": false, "disableLocalAuth": false, "minimumTlsVersion": "1.2", "publicNetworkAccess": "Enabled"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-sb",
+    "name": "conn-sb",
+    "type": "microsoft.web/connections",
+    "kind": "V1",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"displayName": "shop bus", "overallStatus": "Connected",
+      "api": {"name": "servicebus", "displayName": "Service Bus", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/servicebus"},
+      "parameterValueSet": {"name": "managedIdentityAuth", "values": {"namespaceEndpoint": {"value": "sb://sb-shop.servicebus.windows.net/"}}}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Logic/workflows/wf-billing",
+    "name": "wf-billing",
+    "type": "microsoft.logic/workflows",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {},
+    "sku": null,
+    "properties": {"state": "Enabled", "definition": {
+      "triggers": {"On_event": {"type": "ApiConnection",
+        "inputs": {"host": {"connection": {"name": "@parameters('$connections')['servicebus']['connectionId']"}}, "method": "get",
+          "path": "/@{encodeURIComponent(encodeURIComponent('Events'))}/subscriptions/@{encodeURIComponent('billing')}/messages/head"}}},
+      "actions": {"Queue_invoice": {"type": "ApiConnection",
+        "inputs": {"host": {"connection": {"name": "@parameters('$connections')['servicebus']['connectionId']"}}, "method": "post",
+          "path": "/@{encodeURIComponent(encodeURIComponent('invoices'))}/messages"}},
+        "Unknown_queue": {"type": "ApiConnection",
+        "inputs": {"host": {"connection": {"name": "@parameters('$connections')['servicebus']['connectionId']"}}, "method": "post",
+          "path": "/@{encodeURIComponent(encodeURIComponent('not-here'))}/messages"}}}},
+      "parameters": {"$connections": {"value": {"servicebus": {"connectionId": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-flow/providers/Microsoft.Web/connections/conn-sb", "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Web/locations/westeurope/managedApis/servicebus"}}}}}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.EventGrid/systemTopics/stshop01-events",
+    "name": "stshop01-events",
+    "type": "microsoft.eventgrid/systemtopics",
+    "kind": "",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "properties": {"provisioningState": "Succeeded", "topicType": "Microsoft.Storage.StorageAccounts",
+      "source": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-shop/providers/Microsoft.Storage/storageAccounts/stshop01",
+      "metricResourceId": "00000000-0000-0000-0000-0000000e0001"}
+  },
+  {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourceGroups/rg-msg/providers/Microsoft.EventGrid/topics/orders-events",
+    "name": "orders-events",
+    "type": "microsoft.eventgrid/topics",
+    "kind": "Azure",
+    "location": "westeurope",
+    "subscriptionId": "00000000-0000-0000-0000-0000000000a1",
+    "tags": {"env": "dev"},
+    "properties": {"provisioningState": "Succeeded", "endpoint": "https://Orders-Events.westeurope-1.eventgrid.azure.net/api/events",
+      "inputSchema": "CloudEventSchemaV1_0", "publicNetworkAccess": "Enabled", "disableLocalAuth": true,
+      "metricResourceId": "00000000-0000-0000-0000-0000000e0002"}
+  }
+]

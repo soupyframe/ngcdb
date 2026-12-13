@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The whole inventory: hosts, groups and every variable come from ngcdb.
+# NGCDB_URL and NGCDB_TOKEN come from the environment.
+plugin: ngcdb.cmdb.inventory
+statuses: [active]
+group_by: [environment, role]
+# Keep working on the last good inventory if ngcdb is down.
+cache: true
+cache_plugin: ansible.builtin.jsonfile
+cache_connection: .cache/ngcdb-inventory
+cache_timeout: 60
+compose:
+  ansible_host: (ip_addresses | default(ngcdb.observed.ip_addresses | default([]), true) | first) | default(fqdn | default(ngcdb.observed.fqdn | default(inventory_hostname), true), true)

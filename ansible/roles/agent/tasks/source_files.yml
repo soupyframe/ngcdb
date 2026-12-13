@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+---
+# ngcdb_agent_source: files: the release on the controller, checked against
+# its SHA256SUMS, then copied to the host.
+- name: Name the release file
+  ansible.builtin.set_fact:
+    ngcdb_agent_tag: "v{{ ngcdb_agent_version | string | regex_replace('^v', '') }}"
+
+- name: Name the release file's folder
+  ansible.builtin.set_fact:
+    ngcdb_agent_file: "ngcdb-agent_{{ ngcdb_agent_tag }}_{{ ngcdb_agent_os }}_{{ ngcdb_agent_arch }}{{ '.exe' if ngcdb_agent_os == 'windows' else '' }}"
+    ngcdb_agent_src: "{{ ngcdb_agent_files }}/{{ ngcdb_agent_tag }}"
+
+- name: Read the release checksum on the controller
+  ansible.builtin.set_fact:
+    ngcdb_agent_sha256: >-
+      {{ lookup('ansible.builtin.file', ngcdb_agent_src ~ '/SHA256SUMS').splitlines()
+         | select('search', '[ *]' ~ (ngcdb_agent_file | regex_escape) ~ '$')
+         | map('regex_replace', '^([0-9a-f]{64}).*$', '\1') | first | default('') }}
+
+- name: Check the binary on the controller
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ ngcdb_agent_src }}/{{ ngcdb_agent_file }}"
+    checksum_algorithm: sha256
+  register: ngcdb_agent_local
+
+- name: Refuse a missing or altered binary
+  ansible.builtin.assert:
+    that:
+      - ngcdb_agent_sha256 | length == 64
+      - ngcdb_agent_local.stat.exists
+      - ngcdb_agent_local.stat.checksum == ngcdb_agent_sha256
+    fail_msg: >-
+      {{ ngcdb_agent_src }}/{{ ngcdb_agent_file }} is missing, not in SHA256SUMS or does not match it
+      (gh release download {{ ngcdb_agent_tag }} -p 'ngcdb-agent_*' -p SHA256SUMS -D {{ ngcdb_agent_src }})
+    quiet: true

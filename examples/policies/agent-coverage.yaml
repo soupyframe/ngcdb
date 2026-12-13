@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Agent coverage: every machine another source still reports
+# runs ngcdb-agent. seen.<source> compares when that ingest source last
+# reported the CI (in any scope), so Proxmox's view of the estate shows
+# where the agent is missing. Failing CIs are the hosts to install it on
+# (the web UI's Add a host page has the commands).
+#
+# "proxmox" and "agent" are the sources collect-proxmox and the agent's
+# enrolment token post as by default; use your own if they differ. 24
+# hours leaves room for a collector run that failed; the agent reports
+# every 10 minutes. Load with:
+#
+#   ngcdbctl policy apply examples/policies
+#   ngcdbctl policy report -exit-code
+kind: policy
+name: agent-on-proxmox-vms
+description: Every active VM Proxmox reported in the last day was reported by the agent in the last day.
+type: vm
+selector:
+  - seen.proxmox:ge:now-24h
+require:
+  - seen.agent:ge:now-24h
+---
+kind: policy
+name: agent-on-proxmox-nodes
+description: Every active Proxmox node (a server Proxmox reported in the last day) runs the agent too.
+type: server
+selector:
+  - seen.proxmox:ge:now-24h
+require:
+  - seen.agent:ge:now-24h
+---
+# Hosts the agent reported in the last day whose agent is older than the
+# current release (agent_version comes from the agent's User-Agent, so it
+# is known for old agents too). Raise the version after each upgrade.
+kind: policy
+name: agent-up-to-date
+description: Every host the agent reported in the last day runs ngcdb-agent 0.1.53 or later.
+types: [server, vm]
+severity: low
+selector:
+  - seen.agent:ge:now-24h
+require:
+  - observed.agent_version:ge:0.1.53

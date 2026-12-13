@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A container on a Docker (or Podman) host, as the host's ngcdb-agent sees it
+# through the engine's socket. It is a CI because something runs in it and
+# fails with the host it is on, but it is known by what it is for, never by
+# its container ID: a recreated container (an upgrade, a redeploy) is the
+# same CI. A Compose container is "<host>/<project>/<service>", so a scaled
+# service is one CI; any other is "<host>/<container name>". The container ID
+# is not stored at all, it changes on every recreate.
+#
+# Every attribute is observed (the engine is the source of truth). The agent
+# reports a container that Compose manages, or one that is running; an
+# exited one-off `docker run` is left out so short-lived jobs don't appear.
+# Swarm and Kubernetes are not modelled.
+#
+# A container is on one host (container_on), so a host's failure reaches it,
+# and through it what needs it: a service or component that depends_on it, or
+# a component deployed_on it (docs/modelling.md section 4). Those links are
+# declared. x-ngcdb-detail leaves a container nothing needs out of impact
+# answers; one something was reached through stays in.
+kind: ci_type
+name: container
+display_name: Container
+description: A Docker or Podman container on a host, identified by its Compose service or its name.
+identity_keys: [container_ref]
+attribute_schema:
+  type: object
+  x-ngcdb-detail: true
+  # The folding group it is listed in in the UI's CIs menu.
+  x-ngcdb-menu-group: Details
+  x-ngcdb-facts: [placement, image, state, observed]
+  properties:
+    container_ref:
+      type: string
+      description: Host FQDN (or name) and the container's Compose project and service, or its name, "app01.example.local/shop/web" or "app01.example.local/registry".
+      pattern: '^[^/\s]+(/[^/\s]+){1,2}$'
+      x-ngcdb-kinds: [observed]
+    container_name:
+      type: string
+      description: The engine's name for the container now (a scaled service shows one of its containers).
+      x-ngcdb-kinds: [observed]
+    compose_project:
+      type: string
+      x-ngcdb-kinds: [observed]
+    compose_service:
+      type: string
+      x-ngcdb-kinds: [observed]
+    image:
+      type: string
+      description: The image reference, "nginx:1.27".
+      x-ngcdb-kinds: [observed]
+    image_id:
+      type: string
+      description: The image's digest; it changes when the same tag is pulled again.
+      x-ngcdb-kinds: [observed]
+    state:
+      type: string
+      enum: [created, running, paused, restarting, removing, exited, dead]
+      x-ngcdb-kinds: [observed]
+    created_at:
+      type: string
+      format: date-time
+      x-ngcdb-kinds: [observed]
+    replicas:
+      type: integer
+      description: How many of the containers behind this CI are running (more than 1 only for a scaled Compose service).
+      minimum: 0
+      x-ngcdb-kinds: [observed]
+    published_ports:
+      type: array
+      description: Ports the container publishes on the host.
+      items:
+        type: integer
+        minimum: 1
+        maximum: 65535
+      uniqueItems: true
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]
+    networks:
+      type: array
+      description: The engine's networks the container is attached to.
+      items:
+        type: string
+      uniqueItems: true
+      x-ngcdb-compare: set
+      x-ngcdb-kinds: [observed]

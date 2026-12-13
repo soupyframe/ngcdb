@@ -1,0 +1,6 @@
+# Keep LF everywhere so the LICENSE files match their canonical texts and
+# shell scripts run inside containers.
+* text=auto eol=lf
+*.png binary
+# Built from web/ by `npm run build`; reviewed as its sources.
+ui/react/** linguist-generated=true -diff
