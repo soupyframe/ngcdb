@@ -64,12 +64,6 @@ func (e *statusError) Error() string {
 	return msg
 }
 
-// isForbidden reports whether err is a 401 or 403 from ARM.
-func isForbidden(err error) bool {
-	var se *statusError
-	return errors.As(err, &se) && (se.Status == http.StatusForbidden || se.Status == http.StatusUnauthorized)
-}
-
 func defaultSleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()

@@ -31,8 +31,6 @@ const (
 	defaultScanInterval = time.Hour
 	// scanCheck is how often the agent asks for its scan jobs.
 	scanCheck = 10 * time.Minute
-	// maxSweep is the largest prefix swept (a /16).
-	maxSweep = 1 << 16
 	// pingRate caps echo requests a second; pingWait is how long replies
 	// are awaited after the last one.
 	pingRate = 500

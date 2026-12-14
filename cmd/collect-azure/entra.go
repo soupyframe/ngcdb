@@ -88,8 +88,6 @@ type entraCollector struct {
 	now      func() time.Time
 }
 
-const credentialSelect = "keyId,displayName,startDateTime,endDateTime"
-
 func (e *entraCollector) collect(ctx context.Context) (ingest.Request, error) {
 	apps, err := graphList[graphApplication](ctx, e.graph,
 		"/v1.0/applications?$select=id,appId,displayName,passwordCredentials,keyCredentials"+
