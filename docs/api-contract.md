@@ -85,7 +85,7 @@ Everything under `/api/v1` is stable unless listed under "Experimental":
 Also stable: bearer tokens and their scopes (`read`, `write`, `admin`,
 `ingest`, `enrol`, `report`, `scan`), the error envelope
 `{"error", "details"}`, and the `x-ngcdb-*` schema keywords a schema pack may
-use. Outside the REST API, the same rules hold for the server's environment
+use ([schema-keywords.md](schema-keywords.md)). Outside the REST API, the same rules hold for the server's environment
 variables (`NGCDB_*`, `DATABASE_URL`; see [deploy.md](deploy.md)) and for the
 commands and flags of `ngcdb`, `ngcdbctl`, `ngcdb-agent` and the collectors:
 new ones may appear, existing ones keep their meaning, and one is removed only
