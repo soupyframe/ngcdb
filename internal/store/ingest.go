@@ -235,6 +235,39 @@ func (s *Store) MarkPresent(ctx context.Context, source, scopeKey, ciID, runID s
 	return err
 }
 
+// HeldElsewhere returns, for those of ciIDs that another scope of source
+// reports, the scope (as ingest_presence keys it) that holds each one: a
+// scope that has reported the CI and still has an active ingest token. A
+// host's token may not write the CIs another host's token reports.
+// Revoking the other token (to enrol a renamed host again) frees them.
+func (s *Store) HeldElsewhere(ctx context.Context, source, scopeKey string, ciIDs []string) (map[string]string, error) {
+	held := map[string]string{}
+	if len(ciIDs) == 0 {
+		return held, nil
+	}
+	rows, err := s.db.Query(ctx,
+		`SELECT DISTINCT ON (p.ci_id) p.ci_id::text, p.scope_key FROM ingest_presence p
+		  WHERE p.source = $1 AND p.scope_key <> $2 AND p.ci_id = ANY ($3::uuid[])
+		    AND EXISTS (SELECT 1 FROM api_token t
+		                 WHERE t.ingest_source = p.source AND t.ingest_scope = p.scope_key::jsonb
+		                   AND t.scopes = '{ingest}' AND t.revoked_at IS NULL
+		                   AND (t.expires_at IS NULL OR t.expires_at > now()))
+		  ORDER BY p.ci_id, p.last_seen DESC`,
+		source, scopeKey, ciIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, scope string
+		if err := rows.Scan(&id, &scope); err != nil {
+			return nil, err
+		}
+		held[id] = scope
+	}
+	return held, rows.Err()
+}
+
 // LoadSeen fills each CI's Seen: when each ingest source last reported
 // it, the latest over the source's scopes (seen.<source> filters). One
 // query for all the CIs.

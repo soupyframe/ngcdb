@@ -179,3 +179,94 @@ func TestIngestTokens(t *testing.T) {
 	code, body = call("POST", "/api/enrol", enrolSecret, map[string]string{"host": "app01.example.local"})
 	assert.Equal(t, http.StatusCreated, code, string(body))
 }
+
+// A host's token may not write a CI another host's token reports, whatever
+// identity it sends, so one compromised host (or the enrolment secret) can't
+// rewrite another's data. Revoking the other token frees the CI, as for a
+// renamed host.
+func TestHostTokenCannotWriteAnotherHostsCI(t *testing.T) {
+	ctx := context.Background()
+	st, _ := storetest.New(t)
+	_, err := st.EnsureBootstrapToken(ctx, token)
+	require.NoError(t, err)
+	admin := store.Actor{Name: "test", Source: "api"}
+	_, _, err = st.PutCIType(ctx, admin, schema.CIType{Name: "vm", IdentityKeys: []string{"fqdn"},
+		AttributeSchema: json.RawMessage(`{"type":"object","properties":{"fqdn":{"type":"string"},"os":{"type":"string"}}}`)}, false)
+	require.NoError(t, err)
+	soon := time.Now().Add(time.Hour)
+	enrolSecret, err := st.IssueToken(ctx, admin, store.TokenSpec{Name: "agent-enrol", Scopes: []string{store.ScopeEnrol},
+		Grant: &store.Grant{Source: "agent", Types: []string{"vm"}}, ExpiresAt: &soon})
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(api.New(st, nil))
+	t.Cleanup(srv.Close)
+	call := func(path, tok string, body any) (int, []byte) {
+		t.Helper()
+		b, err := json.Marshal(body)
+		require.NoError(t, err)
+		req, err := http.NewRequest("POST", srv.URL+path, bytes.NewReader(b))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		out, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, out
+	}
+	enrol := func(host string) string {
+		code, body := call("/api/enrol", enrolSecret, map[string]string{"host": host})
+		require.Equal(t, http.StatusCreated, code, string(body))
+		var e api.EnrolResponse
+		require.NoError(t, json.Unmarshal(body, &e))
+		return e.Token
+	}
+	type result struct {
+		Counts struct{ Created, Updated, Failed int } `json:"counts"`
+		Errors []struct{ Error string }               `json:"errors"`
+	}
+	send := func(tok, host, fqdn, os string) result {
+		t.Helper()
+		code, body := call("/api/ingest/agent", tok, map[string]any{"mode": "snapshot", "scope": map[string]string{"host": host},
+			"items": []any{map[string]any{"type": "vm", "identity": map[string]string{"fqdn": fqdn}, "observed": map[string]string{"os": os}}}})
+		require.Equal(t, http.StatusOK, code, string(body))
+		var r result
+		require.NoError(t, json.Unmarshal(body, &r))
+		return r
+	}
+	osOf := func(fqdn string) string {
+		t.Helper()
+		cis, err := st.ListCIs(ctx, store.CIFilter{Type: "vm", Name: fqdn})
+		require.NoError(t, err)
+		require.Len(t, cis, 1)
+		c, err := st.GetCI(ctx, cis[0].ID)
+		require.NoError(t, err)
+		require.NotNil(t, c.Attributes["os"])
+		var v string
+		require.NoError(t, json.Unmarshal(c.Attributes["os"].Observed.Value, &v))
+		return v
+	}
+
+	app01, app02 := enrol("app01.example.local"), enrol("app02.example.local")
+	require.Equal(t, 1, send(app01, "app01.example.local", "app01.example.local", "Debian 12").Counts.Created)
+
+	// app02's token claims to be app01: the item fails, app01 is untouched.
+	r := send(app02, "app02.example.local", "app01.example.local", "Evil 1")
+	assert.Equal(t, 1, r.Counts.Failed)
+	require.Len(t, r.Errors, 1)
+	assert.Contains(t, r.Errors[0].Error, "may not write it")
+	assert.Equal(t, "Debian 12", osOf("app01.example.local"))
+
+	// A write token (a trusted collector) is not limited this way.
+	code, body := call("/api/ingest/agent", token, map[string]any{"mode": "delta",
+		"items": []any{map[string]any{"type": "vm", "identity": map[string]string{"fqdn": "app01.example.local"}, "observed": map[string]string{"os": "Debian 13"}}}})
+	require.Equal(t, http.StatusOK, code, string(body))
+	assert.Equal(t, "Debian 13", osOf("app01.example.local"))
+
+	// app01 renamed: once its old token is revoked, the new name takes the CI.
+	_, err = st.RevokeToken(ctx, admin, "agent:app01.example.local")
+	require.NoError(t, err)
+	renamed := enrol("app01-new.example.local")
+	assert.Equal(t, 1, send(renamed, "app01-new.example.local", "app01.example.local", "Debian 13.1").Counts.Updated)
+	assert.Equal(t, "Debian 13.1", osOf("app01.example.local"))
+}
