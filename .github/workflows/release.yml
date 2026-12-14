@@ -6,7 +6,11 @@
 #     and latest; a pre-release such as v0.2.0-rc.1 gets only its own tag),
 #     for linux/amd64 and linux/arm64;
 #   - builds the binaries and the compose bundle (scripts/release.sh) and
-#     attaches them, with SHA256SUMS, to a GitHub release for the tag.
+#     attaches them, with SHA256SUMS, to a GitHub release for the tag,
+#     whose notes are the version's section of CHANGELOG.md.
+# The image is signed with Sigstore (keyless: the workflow's own identity)
+# and carries build provenance and an SBOM; SHA256SUMS is signed the same
+# way. docs/deploy.md says how to verify both.
 name: release
 
 on:
@@ -37,8 +41,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless signing
     steps:
       - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@v3
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -54,7 +60,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
           flavor: |
             latest=auto
-      - uses: docker/build-push-action@v7
+      - id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: deploy/Dockerfile
@@ -65,6 +72,12 @@ jobs:
           build-args: |
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}"
 
   binaries:
     needs: test
@@ -72,16 +85,22 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write # keyless signing
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: sigstore/cosign-installer@v3
+      - name: Release notes from CHANGELOG.md
+        run: scripts/changelog.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - run: scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Sign SHA256SUMS
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $pre
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $pre
