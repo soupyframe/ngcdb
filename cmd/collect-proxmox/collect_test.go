@@ -466,3 +466,56 @@ func TestRunDryRunAndUsage(t *testing.T) {
 		assert.Contains(t, stderr, want, args)
 	}
 }
+
+func TestSharedIdentitiesPutsTheOneToKeepFirst(t *testing.T) {
+	item := func(name, uuid, mac string) *ingest.Item {
+		return &ingest.Item{Type: "vm", Name: name, Identity: map[string]json.RawMessage{
+			"smbios_uuid": raw(uuid), "primary_mac": raw(mac)}}
+	}
+	ids := func(vms []vmRead) []int64 {
+		var out []int64
+		for _, v := range vms {
+			out = append(out, v.vmid)
+		}
+		return out
+	}
+
+	// The old copy (lower VMID, stopped) and the restored one (running).
+	vms := []vmRead{
+		{vmid: 101, created: 100, item: item("app01", "u-1", "02:00:00:00:00:01")},
+		{vmid: 102, item: item("app02", "u-2", "02:00:00:00:00:02")},
+		{vmid: 2101, created: 200, running: true, item: item("app01", "u-1", "02:00:00:00:00:01")},
+	}
+	got, warns := sharedIdentities(vms)
+	assert.Equal(t, []int64{102, 2101, 101}, ids(got))
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], `vm 2101 (app01) shares smbios_uuid "u-1", primary_mac "02:00:00:00:00:01" with vm 101`)
+	assert.Contains(t, warns[0], "it records vm 2101 (running)")
+
+	// Neither running: the newest, wherever its VMID falls.
+	vms[2].running = false
+	got, warns = sharedIdentities(vms)
+	assert.Equal(t, []int64{102, 2101, 101}, ids(got))
+	assert.Contains(t, warns[0], "it records vm 2101 (the newest)")
+
+	// No creation times: the lowest VMID.
+	vms[0].created, vms[2].created = 0, 0
+	got, warns = sharedIdentities(vms)
+	assert.Equal(t, []int64{101, 102, 2101}, ids(got))
+	assert.Contains(t, warns[0], "it records vm 101 (the lowest VMID)")
+
+	// Linked through different keys: one set.
+	chain := []vmRead{
+		{vmid: 1, item: item("a", "u-1", "m-1")},
+		{vmid: 2, item: item("b", "u-1", "m-2")},
+		{vmid: 3, running: true, item: item("c", "u-3", "m-2")},
+	}
+	got, warns = sharedIdentities(chain)
+	assert.Equal(t, []int64{3, 1, 2}, ids(got))
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "with vm 1, vm 2")
+
+	got, warns = sharedIdentities(chain[:1])
+	assert.Len(t, got, 1)
+	assert.Empty(t, warns)
+}

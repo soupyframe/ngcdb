@@ -162,8 +162,13 @@ func (c *collector) collect(ctx context.Context) (collection, error) {
 			out.Degraded = true
 			continue
 		}
-		items = append(items, *vmItems[i])
-		read = append(read, vmRead{item: vmItems[i], vmid: int64(vms[i].VMID), node: vms[i].Node, pool: vms[i].Pool, created: vmCreated[i]})
+		read = append(read, vmRead{item: vmItems[i], vmid: int64(vms[i].VMID), node: vms[i].Node, pool: vms[i].Pool,
+			created: vmCreated[i], running: vms[i].Status == "running"})
+	}
+	read, warns = sharedIdentities(read)
+	out.Warnings = append(out.Warnings, warns...)
+	for _, v := range read {
+		items = append(items, *v.item)
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
@@ -556,4 +561,120 @@ func joinWarn(a, b string) string {
 		return a + b
 	}
 	return a + "; " + b
+}
+
+// sharedIdentities finds VMs that send the same identity value: a VM
+// restored or cloned beside its original keeps its SMBIOS UUID and MACs
+// unless told otherwise. ngcdb takes them for one CI and writes only the
+// first item of a request that matches it, failing the others. So within
+// each set of VMs linked by a shared value, the one ngcdb should describe
+// goes first: the running one, else the newest (by creation time), else
+// the lowest VMID. The others move to the end of the list, and a warning
+// names them all.
+func sharedIdentities(vms []vmRead) ([]vmRead, []string) {
+	// Union-find over VMs, joined by any identity value they share.
+	parent := make([]int, len(vms))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		if parent[i] != i {
+			parent[i] = find(parent[i])
+		}
+		return parent[i]
+	}
+	type shared struct {
+		key, value string
+	}
+	first := map[shared]int{}
+	var values []shared // in first-seen order, for the warning
+	for i, v := range vms {
+		for _, key := range []string{"smbios_uuid", "primary_mac", "fqdn"} {
+			val, ok := v.item.Identity[key]
+			if !ok {
+				continue
+			}
+			k := shared{key, string(val)}
+			if j, seen := first[k]; seen {
+				if !slices.Contains(values, k) {
+					values = append(values, k)
+				}
+				parent[find(i)] = find(j)
+			} else {
+				first[k] = i
+			}
+		}
+	}
+	if len(values) == 0 {
+		return vms, nil
+	}
+
+	groups := map[int][]int{}
+	var roots []int
+	for i := range vms {
+		r := find(i)
+		if groups[r] == nil {
+			roots = append(roots, r)
+		}
+		groups[r] = append(groups[r], i)
+	}
+	better := func(a, b vmRead) bool {
+		if a.running != b.running {
+			return a.running
+		}
+		if a.created != b.created {
+			return a.created > b.created
+		}
+		return a.vmid < b.vmid
+	}
+	loser := make([]bool, len(vms))
+	var warns []string
+	for _, r := range roots {
+		g := groups[r]
+		if len(g) < 2 {
+			continue
+		}
+		best := g[0]
+		for _, i := range g[1:] {
+			if better(vms[i], vms[best]) {
+				best = i
+			}
+		}
+		var others, keys []string
+		for _, i := range g {
+			if i != best {
+				loser[i] = true
+				others = append(others, fmt.Sprintf("%d", vms[i].vmid))
+			}
+		}
+		for _, k := range values {
+			if find(first[k]) == r {
+				keys = append(keys, k.key+" "+k.value)
+			}
+		}
+		why := "the lowest VMID"
+		switch w := vms[best]; {
+		case w.running:
+			why = "running"
+		case slices.ContainsFunc(g, func(i int) bool { return i != best && vms[i].created != w.created }):
+			why = "the newest"
+		}
+		warns = append(warns, fmt.Sprintf("vm %d (%s) shares %s with vm %s, so ngcdb can't tell them apart: "+
+			"it records vm %d (%s) and refuses the others; give the copies a new SMBIOS UUID and MAC address "+
+			"(restore with Unique), or remove the ones no longer needed",
+			vms[best].vmid, vms[best].item.Name, strings.Join(keys, ", "), strings.Join(others, ", vm "), vms[best].vmid, why))
+	}
+	out := make([]vmRead, 0, len(vms))
+	for i, v := range vms {
+		if !loser[i] {
+			out = append(out, v)
+		}
+	}
+	for i, v := range vms {
+		if loser[i] {
+			out = append(out, v)
+		}
+	}
+	return out, warns
 }
