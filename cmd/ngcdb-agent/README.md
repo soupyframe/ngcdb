@@ -407,6 +407,12 @@ A host that has an active token can't enrol again (409), so whoever holds
 the enrolment token can add hosts but not take one over. To re-enrol a
 reinstalled host, revoke its old token first, then `enrol -force`.
 
+Nor can one host's token write another host's CIs: an item whose identity
+matches a CI that another host's active token reports fails (the rest of
+the snapshot is written), whatever identity the item sends. When a host
+is renamed, it enrols under its new name; revoke the old name's token and
+its next snapshot takes the CI over.
+
 ## Building
 
 ```sh

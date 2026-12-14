@@ -62,6 +62,19 @@ type itemState struct {
 // ingest source. Item failures are reported, not returned; a returned error
 // means the request itself was bad (schema.Problems) or the store failed.
 func (p *Processor) Process(ctx context.Context, actor store.Actor, req ingest.Request) (ingest.Response, error) {
+	return p.process(ctx, actor, req, false)
+}
+
+// ProcessExclusive is Process for a token bound to one scope (a host's
+// ingest token): an item matching a CI that another scope of the same
+// source reports, with an active token of its own, fails instead of
+// writing it. One host's token can't then rewrite another host's data
+// (its observed values, packages and edges), whatever identity it sends.
+func (p *Processor) ProcessExclusive(ctx context.Context, actor store.Actor, req ingest.Request) (ingest.Response, error) {
+	return p.process(ctx, actor, req, true)
+}
+
+func (p *Processor) process(ctx context.Context, actor store.Actor, req ingest.Request, exclusive bool) (ingest.Response, error) {
 	resp := ingest.Response{Source: actor.Source, Mode: req.Mode, Items: []ingest.ItemResult{}, Errors: []ingest.ItemError{}}
 	if !SourcePattern.MatchString(actor.Source) {
 		return resp, schema.Problems{fmt.Sprintf("source %q must match %s", actor.Source, SourcePattern)}
@@ -122,6 +135,11 @@ func (p *Processor) Process(ctx context.Context, actor store.Actor, req ingest.R
 		// SMBIOS UUID and MAC) can't take turns writing the CI.
 		claimed := map[string]int{}
 		taken := claimedBy(claimed, req.Items)
+		if exclusive {
+			if taken, err = heldElsewhere(ctx, tx, actor.Source, scopeKey, matched, taken); err != nil {
+				return err
+			}
+		}
 		var qaddrs *addressResolver // for conditional items, looked up once when first needed
 		for i, item := range req.Items {
 			var st itemState
@@ -435,6 +453,44 @@ func claimedBy(claimed map[string]int, items []ingest.Item) func(string) error {
 		return fmt.Errorf("%w: identity matches the same CI as item %d (%s %q), already written by this request: "+
 			"the two items share an identity value", store.ErrConflict, j, items[j].Type, items[j].Name)
 	}
+}
+
+// heldElsewhere extends taken: a CI that another scope of source reports
+// (store.HeldElsewhere) is refused too. The CIs matched before the run's
+// locks are looked up at once; one an item identifies only later (created
+// meanwhile by another run) on its own.
+func heldElsewhere(ctx context.Context, tx *store.Store, source, scopeKey string, matched []string, taken func(string) error) (func(string) error, error) {
+	ids := make([]string, 0, len(matched))
+	for _, id := range matched {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	held, err := tx.HeldElsewhere(ctx, source, scopeKey, ids)
+	if err != nil {
+		return nil, err
+	}
+	checked := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		checked[id] = true
+	}
+	return func(ciID string) error {
+		if err := taken(ciID); err != nil {
+			return err
+		}
+		if !checked[ciID] {
+			more, err := tx.HeldElsewhere(ctx, source, scopeKey, []string{ciID})
+			if err != nil {
+				return err
+			}
+			held[ciID], checked[ciID] = more[ciID], true
+		}
+		if other := held[ciID]; other != "" {
+			return fmt.Errorf("%w: the CI is reported by scope %s of source %q, whose token is active: "+
+				"this token may not write it (revoke that token if the host was renamed)", store.ErrConflict, other, source)
+		}
+		return nil
+	}, nil
 }
 
 // identify applies the type's ordered identity keys: the first key present
