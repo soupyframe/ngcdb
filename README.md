@@ -10,8 +10,11 @@ relationship records whether it is **intended** (declared) or **observed**
   <img src="docs/images/ui-tour.gif" alt="A tour of the web UI: a VM's page with drift and a known error, the What if impact graph as one and then both hypervisors fail, a prefix's address map, compliance policies and the audit log" width="900">
 </p>
 
-Status: the core, discovery from Proxmox VE and Ansible, the Ansible inventory,
-IPAM, package inventory and a web UI work. [CONTRIBUTING.md](CONTRIBUTING.md) holds the
+Status: the core, discovery from Proxmox VE, Azure, a host agent and Ansible,
+the Ansible inventory, IPAM, package inventory and a web UI work. It is built
+for an estate of about 1,000 hosts; [docs/limits.md](docs/limits.md) says what
+has been measured, where it slows down, what it doesn't do yet and what is out
+of scope. [CONTRIBUTING.md](CONTRIBUTING.md) holds the
 contributor conventions and [docs/](docs/) the design as built. Deciding whether something should be a CI type, an
 attribute, a relationship, a role, a tag or a config context? Follow the
 [modelling guide](docs/modelling.md).
@@ -61,6 +64,7 @@ The screenshots use example data (`example.local`, RFC 5737 addresses).
 | **Server** (`cmd/ngcdb`) | REST API on PostgreSQL: CI types and relationship types as JSON Schema, CIs with intended and observed values from several sources, drift, an append-only change log (the audit log), bearer tokens and optional sign-in through Microsoft Entra ID or another OpenID Connect provider (roles reader, editor, admin). Runs its migrations at start. Reports on itself at `/metrics` (Prometheus text) and, when configured, over OpenTelemetry (OTLP/gRPC, for example to a Zabbix 8 proxy's APM). Tokens are managed in the web UI (Tokens, with an `admin` token) or with `ngcdb token create\|list\|revoke`: `read` and `write` for people and collectors, and narrow `ingest` tokens for hosts, issued one per host by an `enrol` token. |
 | **Ingest** (`POST /api/ingest/{source}`) | How collectors report what they see: identity rules match items to CIs, snapshots mark unreported CIs stale, every run is recorded. An edge can name its target by IP address and port (the endpoint listening there); one that finds nothing is listed on the run as an unknown dependency. The wire contract is the public Go package [`ingest`](ingest/README.md) and a JSON Schema. |
 | **Proxmox VE collector** ([`cmd/collect-proxmox`](cmd/collect-proxmox/README.md)) | Nodes, VMs, `vm runs_on server`, and backups (through Proxmox Backup Server storages). |
+| **Azure collector** ([`cmd/collect-azure`](cmd/collect-azure/README.md)) | VMs, App Service, AKS, storage, SQL and Cosmos DB, Logic Apps, API Management, Service Bus and Event Grid, with the dependencies their configuration names, read with a Reader service principal; optionally the tenant's app registrations and their credentials' expiry. VNets and subnets go to IPAM as read-only prefixes. |
 | **Host agent** ([`cmd/ngcdb-agent`](cmd/ngcdb-agent/README.md)) | Runs on every host: its identity, facts, installed packages, listening ports and outbound connections every 10 minutes, with a per-host token from enrolment that can write nothing else. Linux and Windows; **Add a host** in the web UI gives the install commands. |
 | **CLI** (`cmd/ngcdbctl`) | Applies YAML from Git: `schema` and `context` with `apply`, `diff` and `export`; `policy` and `ipam` import and export compliance policies, VLANs, prefixes and ranges (ngcdb holds them) and `policy report` prints failing CIs; `ingest` turns a JSON or YAML file into an ingest run, so a script can be a collector; `enrol` trades an enrolment token for a host's token. |
 | **MCP server** ([`cmd/ngcdb-mcp`](cmd/ngcdb-mcp/README.md)) | Gives an assistant (Claude Code, Claude Desktop, any MCP client) tools over the API: types, CI search, counts and detail, impact by name or address, paths, the changes near a CI, compliance, packages, IPAM, edge drift and the audit log; with a `write` token also creating and updating CIs and relating them (intended values, source `mcp`). Served by the server at `/mcp` (streamable HTTP), or over stdio with this binary. |
@@ -71,6 +75,10 @@ The screenshots use example data (`example.local`, RFC 5737 addresses).
 | **Compliance** | Policies as data (selector and require filters over attributes), evaluated on request. |
 | **Impact and dependencies** | What a failure or change affects, following each relationship type's impact rule (full, degraded, or redundant: a cluster or an application on several hosts is down only when every member is), with a per-edge override for a single point of failure; shortest paths; the recent changes around a CI, for an alert; observed connections rolled up to host, application and service dependencies and compared with the declared ones (edge drift). |
 | **Web UI** ([`ui/`](ui/README.md)) | Served at `/`: an explorer over everything above, with editing for CIs, relationships, config contexts, compliance policies and IPAM (VLANs, prefixes, address records), token management, adding hosts and an audit log of every change. |
+
+ngcdb is not a monitoring system (no polling, up/down state or alerts), a
+DCIM (no racks, cables or interfaces) or an ITSM workflow; see
+[docs/limits.md](docs/limits.md#out-of-scope).
 
 CI types change through reviewed YAML ([`schema-packs/infra`](schema-packs/infra)
 is a starter pack), never through the UI.
