@@ -271,6 +271,35 @@ known errors, policies, IPAM, types, config contexts, tokens and users. CIs
 themselves are never deleted, only retired. A backup keeps whatever it held
 when it was taken.
 
+## Database connections
+
+The server keeps a pool of at most 4 connections to PostgreSQL, or one
+per CPU if it has more. Each request takes one for as long as its SQL
+runs; an ingest run holds one for its whole transaction. That is enough
+for some 1,000 agents reporting every 10 minutes alongside people and
+collectors: the `ngcdb_db_pool_*` metrics show how many are in use and
+how long requests waited for one. PostgreSQL's own limit (100 by
+default) is far above it.
+
+Every SQL statement the server runs is cancelled after **60 seconds**
+(PostgreSQL's `statement_timeout`), so a runaway query can't hold a
+connection and its locks for good; the request answers 500 and the log
+says `canceling statement due to statement timeout`. The slowest
+statements ngcdb runs on purpose take seconds.
+
+Both are parameters of `DATABASE_URL`, set in `docker-compose.yml`:
+`pool_max_conns=10` for a larger pool, `statement_timeout=120s` for a
+longer timeout (`0` for none). To change them without editing the
+bundle's file, put the whole variable in a `docker-compose.override.yml`
+beside it:
+
+```yaml
+services:
+  server:
+    environment:
+      DATABASE_URL: postgres://ngcdb:${POSTGRES_PASSWORD}@postgres:5432/ngcdb?sslmode=disable&pool_max_conns=10
+```
+
 ## Backups and restore
 
 `backup.sh` dumps the database with `pg_dump` (custom format) into
