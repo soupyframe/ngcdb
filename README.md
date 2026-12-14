@@ -6,11 +6,53 @@ at runtime, with no code change or redeploy. Every attribute and
 relationship records whether it is **intended** (declared) or **observed**
 (discovered) and where it came from, so drift is built in.
 
+<p align="center">
+  <img src="docs/images/ui-tour.gif" alt="A tour of the web UI: a VM's page with drift and a known error, the What if impact graph as one and then both hypervisors fail, a prefix's address map, compliance policies and the audit log" width="900">
+</p>
+
 Status: the core, discovery from Proxmox VE and Ansible, the Ansible inventory,
 IPAM, package inventory and a web UI work. [CONTRIBUTING.md](CONTRIBUTING.md) holds the
 contributor conventions and [docs/](docs/) the design as built. Deciding whether something should be a CI type, an
 attribute, a relationship, a role, a tag or a config context? Follow the
 [modelling guide](docs/modelling.md).
+
+## How it works
+
+![Collectors push snapshots to ngcdb's ingest, which matches, reconciles and stores them; the web UI, the Ansible inventory, the CLI, a monitoring system and AI assistants read from it](docs/images/anim-ingest.gif)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/anim-impact.gif" alt="Impact: one hypervisor fails, one VM of a redundant pair goes down and the application and service are degraded; the second hypervisor fails and they are down"></td>
+<td width="50%"><img src="docs/images/anim-drift.gif" alt="Drift: the agent reports 2 vCPUs where 4 are intended, and the field turns to drift"></td>
+</tr>
+<tr>
+<td><img src="docs/images/anim-ipam.gif" alt="IPAM: a /24's address map fills in by use, a network sweep finds unknown addresses, and the next free address is allocated"></td>
+<td><img src="docs/images/anim-compliance.gif" alt="Compliance: a policy is built filter by filter and the number of failing CIs drops as it is refined"></td>
+</tr>
+</table>
+
+<details>
+<summary>Screenshots of the web UI</summary>
+
+A VM's page: what needs attention (drift, a known error, a planned change), its facts and what it can break.
+
+![A VM's page in the web UI](docs/images/ui-ci-page.png)
+
+What if both hypervisors fail: every CI affected, which services go down and whom to tell.
+
+![The What if impact graph in the web UI](docs/images/ui-impact.png)
+
+A prefix's address map, coloured by records, CI addresses, sweep sightings and ranges.
+
+![A prefix's address map in the web UI](docs/images/ui-ipam-map.png)
+
+Compliance policies, evaluated on request, with the failing CIs and why.
+
+![The compliance page in the web UI](docs/images/ui-compliance.png)
+
+The screenshots use example data (`example.local`, RFC 5737 addresses).
+
+</details>
 
 ## What's in it
 
