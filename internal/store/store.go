@@ -99,11 +99,22 @@ type Store struct {
 	schemas *schema.Cache
 }
 
-// Open connects to Postgres at dsn.
+// DefaultStatementTimeout ends any one SQL statement that runs longer, so
+// a runaway query can't hold a connection and its locks for good. The
+// slowest the server runs on purpose (an inventory of every host, an audit
+// log search, a purge batch) take seconds. A statement_timeout in the DSN
+// (?statement_timeout=120s, or 0 for none) replaces it.
+const DefaultStatementTimeout = "60s"
+
+// Open connects to Postgres at dsn. The pool holds at most
+// max(4, CPUs) connections unless the DSN sets pool_max_conns.
 func Open(ctx context.Context, dsn string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(poolDSN(dsn))
 	if err != nil {
 		return nil, fmt.Errorf("store: open pool: %w", err)
+	}
+	if _, set := cfg.ConnConfig.RuntimeParams["statement_timeout"]; !set {
+		cfg.ConnConfig.RuntimeParams["statement_timeout"] = DefaultStatementTimeout
 	}
 	cfg.ConnConfig.Tracer = newQueryTracer()
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
