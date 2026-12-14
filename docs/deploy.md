@@ -18,15 +18,34 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
   and the compose bundle a host needs to run the image (below).
 
 A tag with a suffix (`v0.2.0-rc.1`) is a pre-release: its image gets only
-its own tag, never `latest`.
+its own tag, never `latest`. The release's notes are its section of
+[CHANGELOG.md](../CHANGELOG.md), which also lists the migrations each
+release brings; [releasing.md](releasing.md) is the checklist for cutting
+one.
+
+### Checking a release
+
+The image and `SHA256SUMS` are signed with [Sigstore](https://www.sigstore.dev/)
+by the release workflow itself (keyless: no key to leak, the signature
+names the workflow and the tag). With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```bash
-git tag -s v0.1.0 -m "ngcdb v0.1.0"
+cosign verify ghcr.io/soupyframe/ngcdb:$V \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/soupyframe/ngcdb/.github/workflows/release.yml@refs/tags/v$V"
 ```
 
 ```bash
-git push origin v0.1.0
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/soupyframe/ngcdb/.github/workflows/release.yml@refs/tags/v$V"
 ```
+
+then `sha256sum -c --ignore-missing SHA256SUMS` checks the files against
+it. The image also carries its build provenance and an SBOM
+(`docker buildx imagetools inspect ghcr.io/soupyframe/ngcdb:$V --format
+'{{ json .Provenance }}'`, or `.SBOM`). 0.2.0 and earlier are not
+signed.
 
 Every binary and the server report their build: `ngcdb version`,
 `ngcdb-agent version`, `ngcdbctl version` (which also asks the server), and
