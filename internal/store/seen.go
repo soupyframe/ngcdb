@@ -290,23 +290,6 @@ func (s *Store) ListSeenAddresses(ctx context.Context, f SeenFilter) ([]SeenAddr
 	return collect(rows, scanSeen)
 }
 
-// seenWithin lists the distinct addresses any source saw inside cidr.
-func (s *Store) seenWithin(ctx context.Context, cidr string) ([]netip.Addr, error) {
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT host(address) FROM seen_address WHERE address <<= $1::cidr`, cidr)
-	if err != nil {
-		return nil, err
-	}
-	hosts, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
-	out := make([]netip.Addr, len(hosts))
-	for i, h := range hosts {
-		out[i] = netip.MustParseAddr(h)
-	}
-	return out, nil
-}
-
 // GetSeenAddress returns one sighting.
 func (s *Store) GetSeenAddress(ctx context.Context, id string) (SeenAddress, error) {
 	if !uuidRE.MatchString(id) {
