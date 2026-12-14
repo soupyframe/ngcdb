@@ -16,6 +16,8 @@ policy only reports, so it doesn't need review before it goes live the way a
 type (what data is accepted) or a context (Ansible variables on real hosts)
 does. `ngcdbctl policy export` / `apply` still move them as YAML, as a backup
 or a copy for another server. None of it needs a code change.
+[schema-keywords.md](schema-keywords.md) lists the `x-ngcdb-*` keywords a
+type's schema can use.
 
 ## The places information can live
 

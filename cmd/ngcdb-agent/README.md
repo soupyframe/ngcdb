@@ -333,7 +333,9 @@ upgrades in place. By hand:
 
 2. On each host, as root, copy the binary to `/usr/local/bin/ngcdb-agent` and
    enrol. Enrolment names the host by its FQDN (`-host` to choose) and
-   writes `/etc/ngcdb-agent/agent.json`, mode 0600, holding the host's token:
+   writes `/etc/ngcdb-agent/agent.json`, mode 0600, holding the host's token
+   (`-config FILE`, or `NGCDB_AGENT_CONFIG`, names another file for
+   `enrol`, `run` and `show`):
 
    ```sh
    NGCDB_ENROL_TOKEN=<enrolment token> ngcdb-agent enrol -url https://ngcdb.example.local
