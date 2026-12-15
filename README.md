@@ -28,12 +28,12 @@ sources and the audit trail come from that, not from add-ons.
 
 ## Does it fit?
 
-**Fits:** an estate of up to about 1,000 hosts, on-premises or in Azure, where
-you want to know what depends on what, what has drifted, and what an alert
-affects.
+**Fits:** an on-premises or Azure estate where you want to know what depends
+on what, what has drifted, and what an alert affects. ngcdb is built for about
+1,000 hosts and [benchmarked at 10,000](docs/limits.md#measured).
 
-**Doesn't fit yet:** much larger estates, or ones that need a ready-made
-VMware, AWS, GCP, Kubernetes or network device collector. The
+**Doesn't fit yet:** estates well past 10,000 hosts, or ones that need a
+ready-made VMware, AWS, GCP, Kubernetes or network device collector. The
 [ingest contract](ingest/README.md) is open, so you can write your own.
 
 **Won't fit:** ngcdb is not a monitoring system (no polling, up/down state or
