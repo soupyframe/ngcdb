@@ -82,15 +82,12 @@ The screenshots use example data (`example.local`, RFC 5737 addresses).
 
 ## How it compares
 
-Each of these is the better choice for some jobs, and several can run
-alongside ngcdb.
-
-| Tool | What it does better | Where ngcdb differs |
+| Tool | Choose it for | Choose ngcdb for |
 |---|---|---|
-| **[NetBox](https://github.com/netbox-community/netbox), [Nautobot](https://github.com/nautobot/nautobot)** | DCIM, deeper IPAM and network modelling, a large plugin ecosystem, and branching through plugins. | They are built around the intended state of the network; comparing it with reality is done by add-ons (NetBox Assurance, which is commercial, or Nautobot's Golden Config for device configuration). ngcdb keeps both values side by side on a field, and centres on hosts, applications and what depends on them. |
-| **[Infrahub](https://github.com/opsmill/infrahub)** | Git-like branches of data and schema, with review before merge, and generating configuration from the data. | Infrahub is schema-driven too, and records a source and owner for each value. ngcdb has no data branches; it keeps what several sources observed next to what was declared, and compares them. |
-| **[iTop](https://github.com/Combodo/iTop)** | ITSM: tickets, change workflow, SLAs and a service catalogue around the CMDB. | iTop's impact analysis handles redundancy too. ngcdb adds intended and observed values per field, dependencies from observed connections, and an impact API made for alerts. Its change requests and known errors are only records. |
-| **ServiceNow** | Breadth: discovery, service mapping and ITSM on one platform, at a far larger scale. | It ranks sources, can keep each one's values and maps services from traffic as well. ngcdb is a small, self-hosted open source server with PostgreSQL behind it, and treats what people declared as its own kind of value, not one more source. |
+| **[NetBox](https://github.com/netbox-community/netbox), [Nautobot](https://github.com/nautobot/nautobot)** | Documenting a network: racks, cables, interfaces and circuits, with a large plugin ecosystem. | Knowing what runs on that infrastructure: applications, services, what they depend on, and what a failure takes down. |
+| **[Infrahub](https://github.com/opsmill/infrahub)** | Designing infrastructure as data: changes made on branches, reviewed, merged and turned into configuration. | Comparing the design with what is running: collectors' values sit next to the declared ones, and differences show as drift. |
+| **[iTop](https://github.com/Combodo/iTop)** | An ITSM suite: tickets, change workflow, SLAs and a service catalogue around a CMDB. | Real dependencies between applications. In iTop's standard data model a VM can depend on a hypervisor, but a web application can't depend on a database or on another application; you can only group them under one application solution. In ngcdb that is one `depends_on` relationship, declared by a person or suggested from observed connections. |
+| **ServiceNow** | Discovery, service mapping and ITSM on one commercial platform, for very large estates. | A small open source server you host yourself, with nothing but PostgreSQL behind it and a schema kept as YAML in Git. |
 
 Last checked in December 2026. Something wrong or out of date? Please open an
 issue.
