@@ -51,3 +51,11 @@ change. [modelling.md](modelling.md) says when to use which, and
 A relationship type's own fields (its `impact` rule, `rollups`,
 `declared_by`, cardinality and end types) are columns, not keywords: see
 `schema-packs/infra/relationships.yaml`.
+
+A roll-up rule may set `match: {step, attribute, names}`: the edge of the
+path's step `step` must name, in its `attribute` (a string or a list), the
+CI that the step `names` (the same or an earlier one) leaves from, by a name
+in that CI's `x-ngcdb-name-keys`. So a host's connection rolls up only to
+the application whose process made it. Both steps are written as in `path`.
+An edge without the attribute still counts, and the pair is marked
+`guessed`.

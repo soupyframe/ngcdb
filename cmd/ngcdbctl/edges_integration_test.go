@@ -49,12 +49,20 @@ func TestEdgesCommands(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, buf.String(), "depends_on: 1 undeclared, 1 unseen")
 	assert.Contains(t, buf.String(), "  undeclared application/shop-web -> application/billing-db [application]")
+	assert.Contains(t, buf.String(), "(a guess: nothing names who connects)")
 	assert.Contains(t, buf.String(), "  unseen     application/shop-web -> application/report-app")
 
 	// Declaring it clears the undeclared one.
 	rel("depends_on", "shop-web", "billing-db", "intended")
 	out = ctl(t, srv, "edges", "drift", "-ci", id["billing-db"])
 	assert.Contains(t, out, "depends_on: 0 undeclared, 0 unseen")
+
+	// A process no application on the host claims.
+	c.call(http.MethodPost, "/api/v1/relationships",
+		fmt.Sprintf(`{"type":"connects_to","from_ci":%q,"to_ci":%q,"kind":"observed","source":"netflow","attributes":{"processes":["java"]}}`,
+			id["app01"], id["db01:5432"]), http.StatusCreated, nil)
+	out = ctl(t, srv, "edges", "drift")
+	assert.Contains(t, out, "  unmatched  vm/app01 -> endpoint/db01:5432: processes java")
 
 	_, err = run([]string{"-url", srv.URL, "-token", testToken, "edges", "nope"}, &buf)
 	assert.Error(t, err)

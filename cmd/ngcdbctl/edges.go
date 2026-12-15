@@ -35,10 +35,13 @@ type rolledEdge struct {
 	Rules      []string  `json:"rules"`
 	Declared   bool      `json:"declared"`
 	Declarable bool      `json:"declarable"`
+	Matched    []string  `json:"matched"`
+	Guessed    bool      `json:"guessed"`
 	Path       []edgeHop `json:"path"`
 }
 
-// evidence renders the chain of edges behind a roll-up on one line.
+// evidence renders the chain of edges behind a roll-up on one line, and
+// what named the CI it is attributed to.
 func (r rolledEdge) evidence() string {
 	var b strings.Builder
 	for i, h := range r.Path {
@@ -46,6 +49,12 @@ func (r rolledEdge) evidence() string {
 			b.WriteString(h.From.Name)
 		}
 		fmt.Fprintf(&b, " %s %s", h.Relationship, h.To.Name)
+	}
+	switch {
+	case r.Guessed:
+		b.WriteString(" (a guess: nothing names who connects)")
+	case len(r.Matched) > 0:
+		b.WriteString(" (by " + strings.Join(r.Matched, ", ") + ")")
 	}
 	return b.String()
 }
@@ -146,6 +155,12 @@ func printEdgeDrift(c *client, query string, out io.Writer) (bool, error) {
 				From edgeCI `json:"from"`
 				To   edgeCI `json:"to"`
 			} `json:"unseen"`
+			Unmatched []struct {
+				From      edgeCI   `json:"from"`
+				To        edgeCI   `json:"to"`
+				Attribute string   `json:"attribute"`
+				Values    []string `json:"values"`
+			} `json:"unmatched"`
 			Warnings []string `json:"warnings"`
 		} `json:"relationships"`
 	}
@@ -166,6 +181,9 @@ func printEdgeDrift(c *client, query string, out io.Writer) (bool, error) {
 		for _, u := range set.Unseen {
 			drift = true
 			fmt.Fprintf(out, "  unseen     %s -> %s\n", u.From, u.To)
+		}
+		for _, u := range set.Unmatched { // not drift: nothing to declare until a CI claims it
+			fmt.Fprintf(out, "  unmatched  %s -> %s: %s %s\n", u.From, u.To, u.Attribute, strings.Join(u.Values, ", "))
 		}
 		printWarnings(set.Relationship, set.Warnings, out)
 	}

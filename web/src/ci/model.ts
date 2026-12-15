@@ -34,7 +34,7 @@ export interface Rel {
 }
 
 export interface Compliance { policies: { policy: string; description?: string; severity?: string; compliant: boolean; failed: { require: string; value: unknown }[] }[] }
-export interface EdgePair { from: CILink; to: CILink; rules?: string[] }
+export interface EdgePair { from: CILink; to: CILink; rules?: string[]; guessed?: boolean }
 export interface EdgeDrift { relationships: { relationship: string; undeclared: EdgePair[]; unseen: EdgePair[]; warnings: string[] }[] }
 
 export interface Change {

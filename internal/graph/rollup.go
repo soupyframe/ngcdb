@@ -5,6 +5,7 @@ package graph
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // Roll-ups: a relationship type's roll-up rules name
@@ -28,6 +29,8 @@ type TypedEdge struct {
 	FromType, ToType string // CI types
 	Kind             string
 	Source           string // the source that wrote it (optional)
+	// Values are the edge's attributes a rule's Match reads, by name.
+	Values map[string][]string
 }
 
 // Link is one way to take a step of a roll-up path: across an edge of
@@ -47,6 +50,17 @@ type Rule struct {
 	FromTypes []string
 	ToTypes   []string
 	Steps     [][]Link
+	Match     *Match // optional
+}
+
+// Match narrows a rule's chains: the edge of step Step must name, in its
+// attribute Attribute, the CI that step Names leaves from (Names <= Step).
+// A pair of CIs whose edges of that step name nobody still counts, as a
+// guess.
+type Match struct {
+	Step      int
+	Attribute string
+	Names     int
 }
 
 // Target is the relationship type the rules roll up to.
@@ -58,6 +72,9 @@ type Target struct {
 	// DeclaredBy are sources whose observed edges of the target type count
 	// as declared: they read it from configuration, not from traffic.
 	DeclaredBy []string
+	// Known are the names, lower case, that CIs a rule's Match may name are
+	// known by.
+	Known map[string][]string
 }
 
 // Rolled is one pair of CIs the rules (or an observed edge of the target
@@ -67,6 +84,9 @@ type Target struct {
 // (listed in DeclaredBy); Declarable that the target type allows those end
 // types, so a missing declaration is drift. Sources are the sources that
 // observe an edge of the target type itself (rule RuleObserved).
+// Matched are the edge values that named the CI (the rule's Match), empty
+// without one. Guessed says every chain found went through an edge that
+// should name the CI and names nobody.
 type Rolled struct {
 	From, To   string
 	FromType   string
@@ -77,6 +97,18 @@ type Rolled struct {
 	Declared   bool
 	DeclaredBy []string
 	Declarable bool
+	Matched    []string
+	Guessed    bool
+}
+
+// Unmatched is an edge a rule's Match read whose values name none of the
+// CIs the rule came through, though the rest of the chain leads somewhere:
+// a connection by a process no application on the host lists. From and To
+// are in the direction of the step.
+type Unmatched struct {
+	From, To  string
+	Attribute string
+	Values    []string
 }
 
 // RollupResult is everything Rollup finds for one target.
@@ -86,6 +118,8 @@ type RollupResult struct {
 	// covers that no rule (and no observed edge) confirms: stale
 	// documentation, or traffic no collector sees.
 	Unseen []TypedEdge
+	// Unmatched are sorted by From, then To.
+	Unmatched []Unmatched
 }
 
 type pairKey struct{ from, to string }
@@ -108,19 +142,32 @@ func Rollup(edges []TypedEdge, t Target) RollupResult {
 	declared := map[pairKey]TypedEdge{}
 	found := map[pairKey]*Rolled{}
 	var order []pairKey
-	note := func(from, to, rule string, path []Hop) {
+	note := func(from, to, rule string, path []Hop, matched []string, guessed bool) {
 		k := pairKey{from, to}
 		r, ok := found[k]
-		if !ok {
-			r = &Rolled{From: from, To: to, FromType: ciType[from], ToType: ciType[to], Path: path}
+		switch {
+		case !ok:
+			r = &Rolled{From: from, To: to, FromType: ciType[from], ToType: ciType[to], Path: path, Matched: matched, Guessed: guessed}
 			found[k] = r
 			order = append(order, k)
+		case r.Guessed && !guessed: // better evidence
+			r.Path, r.Matched, r.Guessed = path, matched, false
 		}
 		if !slices.Contains(r.Rules, rule) {
 			r.Rules = append(r.Rules, rule)
 		}
 	}
+	type valueKey struct{ typ, from, to, attribute string }
+	values := map[valueKey][]string{}
 	for _, e := range edges {
+		for a, vs := range e.Values {
+			k := valueKey{e.Type, e.From, e.To, a}
+			for _, v := range vs {
+				if !slices.Contains(values[k], v) {
+					values[k] = append(values[k], v)
+				}
+			}
+		}
 		ciType[e.From], ciType[e.To] = e.FromType, e.ToType
 		add(fwd, e.Type, e.From, e.To)
 		add(rev, e.Type, e.To, e.From)
@@ -143,10 +190,54 @@ func Rollup(edges []TypedEdge, t Target) RollupResult {
 		}
 		return fwd[l.Type][id]
 	}
+	// named returns what the edges of a step between two CIs say in an
+	// attribute, over the step's alternatives, and the first alternative
+	// that says anything.
+	named := func(step []Link, from, to, attribute string) (vs []string, by Link) {
+		for _, l := range step {
+			k := valueKey{l.Type, from, to, attribute}
+			if l.Inverse {
+				k.from, k.to = to, from
+			}
+			if len(vs) == 0 && len(values[k]) > 0 {
+				by = l
+			}
+			for _, v := range values[k] {
+				if !slices.Contains(vs, v) {
+					vs = append(vs, v)
+				}
+			}
+		}
+		slices.Sort(vs)
+		return vs, by
+	}
+	// leads says whether steps go from a CI to one of the given types.
+	leads := func(id string, steps [][]Link, types []string) bool {
+		at := map[string]bool{id: true}
+		for _, step := range steps {
+			next := map[string]bool{}
+			for a := range at {
+				for _, l := range step {
+					for _, n := range neighbours(l, a) {
+						next[n] = true
+					}
+				}
+			}
+			at = next
+		}
+		for a := range at {
+			if typeIn(ciType[a], types) {
+				return true
+			}
+		}
+		return false
+	}
+	claimed := map[pairKey]bool{} // edges whose values named a CI
+	unclaimed := map[pairKey]Unmatched{}
 
 	for _, e := range edges {
 		if e.Type == t.Name && e.Kind == "observed" && e.From != e.To {
-			note(e.From, e.To, RuleObserved, []Hop{{From: e.From, Relationship: t.Name, To: e.To}})
+			note(e.From, e.To, RuleObserved, []Hop{{From: e.From, Relationship: t.Name, To: e.To}}, nil, false)
 			if r := found[pairKey{e.From, e.To}]; e.Source != "" && !slices.Contains(r.Sources, e.Source) {
 				r.Sources = append(r.Sources, e.Source)
 			}
@@ -175,24 +266,56 @@ func Rollup(edges []TypedEdge, t Target) RollupResult {
 		type state struct {
 			start, at string
 			path      []Hop
+			names     string // the CI the rule's Match is about, until it is checked
+			matched   []string
+			guessed   bool
 		}
+		// Chains are kept apart by the CI a later edge must name: two
+		// applications of one service on one host.
+		type stateKey struct{ start, at, names string }
 		frontier := make([]state, len(starts))
 		for i, id := range starts {
 			frontier[i] = state{start: id, at: id}
 		}
-		for _, step := range rule.Steps {
+		for i, step := range rule.Steps {
 			var next []state
-			reached := map[pairKey]bool{}
+			reached := map[stateKey]int{}
 			for _, s := range frontier {
+				if rule.Match != nil && i == rule.Match.Names {
+					s.names = s.at
+				}
 				for _, l := range step {
 					for _, n := range neighbours(l, s.at) {
-						k := pairKey{s.start, n}
-						if reached[k] {
+						to, by := state{start: s.start, at: n, names: s.names, matched: s.matched, guessed: s.guessed}, l
+						if rule.Match != nil && i == rule.Match.Step {
+							to.names = ""
+							edge := pairKey{s.at, n}
+							vs, from := named(step, s.at, n, rule.Match.Attribute)
+							if len(vs) == 0 {
+								to.guessed = true
+							} else {
+								to.matched, by = intersect(vs, t.Known[s.names]), from
+								if len(to.matched) == 0 {
+									if _, ok := unclaimed[edge]; !ok && leads(n, rule.Steps[i+1:], rule.ToTypes) {
+										unclaimed[edge] = Unmatched{From: s.at, To: n, Attribute: rule.Match.Attribute, Values: vs}
+									}
+									continue
+								}
+								claimed[edge] = true
+							}
+						}
+						k := stateKey{to.start, to.at, to.names}
+						j, ok := reached[k]
+						if ok && (!next[j].guessed || to.guessed) {
 							continue
 						}
-						reached[k] = true
-						p := append(slices.Clip(s.path), Hop{From: s.at, Relationship: l.Name, To: n})
-						next = append(next, state{start: s.start, at: n, path: p})
+						to.path = append(slices.Clip(s.path), Hop{From: s.at, Relationship: by.Name, To: n})
+						if ok {
+							next[j] = to
+							continue
+						}
+						reached[k] = len(next)
+						next = append(next, to)
 					}
 				}
 			}
@@ -200,7 +323,7 @@ func Rollup(edges []TypedEdge, t Target) RollupResult {
 		}
 		for _, s := range frontier {
 			if s.start != s.at && typeIn(ciType[s.at], rule.ToTypes) {
-				note(s.start, s.at, rule.Name, s.path)
+				note(s.start, s.at, rule.Name, s.path, s.matched, s.guessed)
 			}
 		}
 	}
@@ -231,6 +354,23 @@ func Rollup(edges []TypedEdge, t Target) RollupResult {
 		}
 	}
 	slices.SortFunc(out.Unseen, func(a, b TypedEdge) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To)) })
+	for k, u := range unclaimed {
+		if !claimed[k] {
+			out.Unmatched = append(out.Unmatched, u)
+		}
+	}
+	slices.SortFunc(out.Unmatched, func(a, b Unmatched) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To)) })
+	return out
+}
+
+// intersect returns the values that are, in lower case, one of known.
+func intersect(values, known []string) []string {
+	var out []string
+	for _, v := range values {
+		if slices.Contains(known, strings.ToLower(v)) {
+			out = append(out, v)
+		}
+	}
 	return out
 }
 

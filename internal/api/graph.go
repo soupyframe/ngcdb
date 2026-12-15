@@ -318,12 +318,15 @@ type EdgeDriftResult struct {
 
 // EdgeDriftSet is one relationship type's edge drift. Dismissed lists the
 // undeclared pairs a person dismissed (dismissal queue "dependency"), which
-// are not in Undeclared.
+// are not in Undeclared. Unmatched lists observed edges whose values (the
+// processes a connection is from) name no CI they could be attributed to:
+// not drift, but why a declared dependency may be unseen.
 type EdgeDriftSet struct {
 	Relationship string                      `json:"relationship"`
 	Undeclared   []store.RolledDependency    `json:"undeclared"`
 	Dismissed    []store.DismissedDependency `json:"dismissed"`
 	Unseen       []store.DeclaredDependency  `json:"unseen"`
+	Unmatched    []store.UnmatchedEdge       `json:"unmatched"`
 	Warnings     []string                    `json:"warnings"`
 }
 
@@ -415,7 +418,7 @@ func (s *Server) writeEdgeDrift(w http.ResponseWriter, r *http.Request, q store.
 	out := EdgeDriftResult{Relationships: make([]EdgeDriftSet, len(sets))}
 	for i, set := range sets {
 		out.Relationships[i] = EdgeDriftSet{Relationship: set.Relationship, Undeclared: set.Undeclared,
-			Dismissed: set.Dismissed, Unseen: set.Unseen, Warnings: set.Warnings}
+			Dismissed: set.Dismissed, Unseen: set.Unseen, Unmatched: set.Unmatched, Warnings: set.Warnings}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

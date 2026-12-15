@@ -120,6 +120,22 @@ type Rollup struct {
 	FromTypes   []string `json:"from_types,omitempty"`
 	ToTypes     []string `json:"to_types,omitempty"`
 	Path        []string `json:"path"`
+	// Match narrows the chain by what an edge on it names.
+	Match *RollupMatch `json:"match,omitempty"`
+}
+
+// RollupMatch says that the edge of one step names the CI another step
+// leaves from, so a chain through a shared CI counts only for the one that
+// is meant: of the applications on a host, the one whose process made the
+// connection. Step and Names are steps as Path writes them, Names the same
+// or an earlier one. Attribute is a property of Step's edges, a string or
+// a list of them; one of its values must be a name the CI is known by (its
+// type's x-ngcdb-name-keys), ignoring case. Where no edge of the step
+// between the two CIs has a value the chain still counts, as a guess.
+type RollupMatch struct {
+	Step      string `json:"step"`
+	Attribute string `json:"attribute"`
+	Names     string `json:"names"`
 }
 
 // Steps splits each step of the path into its alternatives.
@@ -277,8 +293,33 @@ func (t *RelationshipType) Check() error {
 				}
 			}
 		}
+		if r.Match != nil {
+			errs = append(errs, r.checkMatch(where+".match")...)
+		}
 	}
 	return joinProblems(errs)
+}
+
+// checkMatch checks a roll-up's match against its path.
+func (r Rollup) checkMatch(where string) []string {
+	var errs []string
+	index := func(field, step string) int {
+		i := slices.Index(r.Path, step)
+		if i < 0 {
+			errs = append(errs, fmt.Sprintf("%s.%s: %q is not a step of path", where, field, step))
+		} else if slices.Contains(r.Path[i+1:], step) {
+			errs = append(errs, fmt.Sprintf("%s.%s: %q is in path more than once", where, field, step))
+		}
+		return i
+	}
+	step, names := index("step", r.Match.Step), index("names", r.Match.Names)
+	if step >= 0 && names > step {
+		errs = append(errs, fmt.Sprintf("%s.names: %q comes after %q in path", where, r.Match.Names, r.Match.Step))
+	}
+	if !NamePattern.MatchString(r.Match.Attribute) {
+		errs = append(errs, fmt.Sprintf("%s.attribute: %q must match %s", where, r.Match.Attribute, NamePattern))
+	}
+	return errs
 }
 
 // canonicalJSON re-encodes raw with sorted keys and no insignificant

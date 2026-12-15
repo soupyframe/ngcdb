@@ -4,8 +4,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/soupyframe/ngcdb/internal/graph"
 	"github.com/soupyframe/ngcdb/internal/schema"
@@ -25,6 +28,9 @@ type RollupQuery struct {
 // Declarable: the relationship type allows these end types, so an
 // undeclared one is drift. Sources observe an edge of the type itself
 // (rule "observed").
+// Matched are the values that name the CI the rule's match is about (the
+// application's process, as the connection reports it); Guessed says
+// nothing reported named any, so the rule took every candidate.
 // Key names the pair in the dismissal queue QueueDependency.
 type RolledDependency struct {
 	Key        string    `json:"key"`
@@ -35,7 +41,19 @@ type RolledDependency struct {
 	Declared   bool      `json:"declared"`
 	DeclaredBy []string  `json:"declared_by,omitempty"`
 	Declarable bool      `json:"declarable"`
+	Matched    []string  `json:"matched,omitempty"`
+	Guessed    bool      `json:"guessed,omitempty"`
 	Path       []PathHop `json:"path"`
+}
+
+// UnmatchedEdge is an observed edge whose Attribute values name no CI a
+// roll-up rule could attribute it to: a connection made by a process that
+// no application on the host is named like or lists.
+type UnmatchedEdge struct {
+	From      GraphCI  `json:"from"`
+	To        GraphCI  `json:"to"`
+	Attribute string   `json:"attribute"`
+	Values    []string `json:"values"`
 }
 
 // DismissedDependency is an undeclared pair a person said is not a
@@ -56,6 +74,7 @@ type DeclaredDependency struct {
 // dependencies) and Unseen (declared between end types a rule covers, never
 // seen: stale documentation, or traffic no collector reports) are the edge
 // drift. An undeclared pair a person dismissed is in Dismissed instead.
+// Unmatched edges imply nothing until a CI claims them; not drift.
 // Warnings name rule steps that match no relationship type.
 type RollupSet struct {
 	Relationship string                `json:"relationship"`
@@ -63,6 +82,7 @@ type RollupSet struct {
 	Undeclared   []RolledDependency    `json:"undeclared"`
 	Dismissed    []DismissedDependency `json:"dismissed"`
 	Unseen       []DeclaredDependency  `json:"unseen"`
+	Unmatched    []UnmatchedEdge       `json:"unmatched"`
 	Warnings     []string              `json:"warnings"`
 }
 
@@ -113,9 +133,11 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 		ids := map[string]bool{}
 		for _, t := range targets {
 			set := RollupSet{Relationship: t.Name, Rollups: []RolledDependency{}, Undeclared: []RolledDependency{},
-				Dismissed: []DismissedDependency{}, Unseen: []DeclaredDependency{}, Warnings: []string{}}
+				Dismissed: []DismissedDependency{}, Unseen: []DeclaredDependency{}, Unmatched: []UnmatchedEdge{}, Warnings: []string{}}
 			target := graph.Target{Name: t.Name, FromTypes: t.FromTypes, ToTypes: t.ToTypes, DeclaredBy: t.DeclaredBy}
 			need := []string{t.Name}
+			var read []string       // edge attributes the rules' matches read
+			var starts []graph.Link // edges leaving the CIs those must name
 			for _, r := range t.Rollups {
 				rule := graph.Rule{Name: r.Name, FromTypes: r.FromTypes, ToTypes: r.ToTypes}
 				for i, step := range r.Steps() {
@@ -131,10 +153,18 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 					}
 					rule.Steps = append(rule.Steps, alts)
 				}
+				if m := r.Match; m != nil {
+					rule.Match = &graph.Match{Step: slices.Index(r.Path, m.Step), Attribute: m.Attribute, Names: slices.Index(r.Path, m.Names)}
+					read = append(read, m.Attribute)
+					starts = append(starts, rule.Steps[rule.Match.Names]...)
+				}
 				target.Rules = append(target.Rules, rule)
 			}
-			edges, err := tx.typedEdges(ctx, need)
+			edges, err := tx.typedEdges(ctx, need, read)
 			if err != nil {
+				return err
+			}
+			if target.Known, err = tx.knownNames(ctx, edges, starts); err != nil {
 				return err
 			}
 			res := graph.Rollup(edges, target)
@@ -144,6 +174,12 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 			res.Unseen = slices.DeleteFunc(res.Unseen, func(e graph.TypedEdge) bool {
 				return q.CI != "" && e.From != q.CI && e.To != q.CI
 			})
+			res.Unmatched = slices.DeleteFunc(res.Unmatched, func(u graph.Unmatched) bool {
+				return q.CI != "" && u.From != q.CI && u.To != q.CI
+			})
+			for _, u := range res.Unmatched {
+				ids[u.From], ids[u.To] = true, true
+			}
 			for _, r := range res.Rolled {
 				for _, h := range r.Path {
 					ids[h.From], ids[h.To] = true, true
@@ -176,7 +212,7 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 			set := &out[i]
 			for _, r := range res.Rolled {
 				d := RolledDependency{Key: DependencyKey(set.Relationship, r.From, r.To), From: cis[r.From], To: cis[r.To], Rules: r.Rules, Sources: r.Sources,
-					Declared: r.Declared, DeclaredBy: r.DeclaredBy, Declarable: r.Declarable, Path: make([]PathHop, len(r.Path))}
+					Declared: r.Declared, DeclaredBy: r.DeclaredBy, Declarable: r.Declarable, Matched: r.Matched, Guessed: r.Guessed, Path: make([]PathHop, len(r.Path))}
 				for j, h := range r.Path {
 					d.Path[j] = PathHop{From: cis[h.From], Relationship: h.Relationship, To: cis[h.To]}
 				}
@@ -192,6 +228,9 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 			for _, e := range res.Unseen {
 				set.Unseen = append(set.Unseen, DeclaredDependency{From: cis[e.From], To: cis[e.To]})
 			}
+			for _, u := range res.Unmatched {
+				set.Unmatched = append(set.Unmatched, UnmatchedEdge{From: cis[u.From], To: cis[u.To], Attribute: u.Attribute, Values: u.Values})
+			}
 		}
 		return nil
 	})
@@ -199,15 +238,17 @@ func (s *Store) Rollups(ctx context.Context, q RollupQuery) ([]RollupSet, error)
 }
 
 // typedEdges loads every relationship of the given types between CIs that
-// are not retired, one row per kind and source, with the end types.
-func (s *Store) typedEdges(ctx context.Context, types []string) ([]graph.TypedEdge, error) {
+// are not retired, one row per kind and source, with the end types and
+// what the edges say in the attributes read (a string or a list of them).
+func (s *Store) typedEdges(ctx context.Context, types, read []string) ([]graph.TypedEdge, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT r.type, r.from_ci::text, r.to_ci::text, a.type, b.type, r.kind, r.source
+		`SELECT r.type, r.from_ci::text, r.to_ci::text, a.type, b.type, r.kind, r.source,
+		        CASE WHEN r.attributes ?| $2::text[] THEN r.attributes END
 		   FROM relationship r
 		   JOIN ci a ON a.id = r.from_ci AND a.status <> 'retired'
 		   JOIN ci b ON b.id = r.to_ci AND b.status <> 'retired'
 		  WHERE r.type = ANY ($1)
-		  ORDER BY 1, 2, 3, 6, 7`, types)
+		  ORDER BY 1, 2, 3, 6, 7`, types, append([]string{}, read...))
 	if err != nil {
 		return nil, err
 	}
@@ -215,10 +256,112 @@ func (s *Store) typedEdges(ctx context.Context, types []string) ([]graph.TypedEd
 	var out []graph.TypedEdge
 	for rows.Next() {
 		var e graph.TypedEdge
-		if err := rows.Scan(&e.Type, &e.From, &e.To, &e.FromType, &e.ToType, &e.Kind, &e.Source); err != nil {
+		var raw []byte
+		if err := rows.Scan(&e.Type, &e.From, &e.To, &e.FromType, &e.ToType, &e.Kind, &e.Source, &raw); err != nil {
 			return nil, err
 		}
+		if raw != nil {
+			var attrs map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &attrs); err != nil {
+				return nil, fmt.Errorf("relationship %s %s -> %s: attributes: %w", e.Type, e.From, e.To, err)
+			}
+			e.Values = map[string][]string{}
+			for _, k := range read {
+				if vs := stringsIn(attrs[k]); len(vs) > 0 {
+					e.Values[k] = vs
+				}
+			}
+		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// stringsIn reads a JSON string, or the strings of a list, less empty
+// ones; nil for anything else.
+func stringsIn(raw json.RawMessage) []string {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		if one == "" {
+			return nil
+		}
+		return []string{one}
+	}
+	var list []any
+	_ = json.Unmarshal(raw, &list)
+	var out []string
+	for _, v := range list {
+		if s, ok := v.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// knownNames returns the names, lower case, of the CIs that edges crossed
+// by links leave from: what their types' x-ngcdb-name-keys list (the CI's
+// name, stored values of either kind and any source).
+func (s *Store) knownNames(ctx context.Context, edges []graph.TypedEdge, links []graph.Link) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, e := range edges {
+		for _, l := range links {
+			if l.Type != e.Type {
+				continue
+			}
+			if l.Inverse {
+				out[e.To] = nil
+			} else {
+				out[e.From] = nil
+			}
+		}
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	types, err := s.ListCITypes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]bool{}
+	var pairType, pairKey []string
+	for _, t := range types {
+		for _, k := range schema.NameKeys(t.AttributeSchema) {
+			if k == schema.IdentityName {
+				byName[t.Name] = true
+				continue
+			}
+			pairType, pairKey = append(pairType, t.Name), append(pairKey, k)
+		}
+	}
+	ids := slices.Collect(maps.Keys(out))
+	cis, err := s.graphCIs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, c := range cis {
+		if byName[c.Type] {
+			out[id] = append(out[id], strings.ToLower(c.Name))
+		}
+	}
+	rows, err := s.db.Query(ctx,
+		`SELECT v.ci_id::text, v.value
+		   FROM ci_attribute_value v
+		   JOIN ci ON ci.id = v.ci_id
+		   JOIN unnest($2::text[], $3::text[]) AS k(t, key) ON k.t = ci.type AND k.key = v.key
+		  WHERE v.ci_id = ANY ($1::uuid[])`, ids, pairType, pairKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		for _, n := range stringsIn(raw) {
+			out[id] = append(out[id], strings.ToLower(n))
+		}
 	}
 	return out, rows.Err()
 }

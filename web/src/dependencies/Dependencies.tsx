@@ -22,8 +22,8 @@ import { words } from '../ci/model';
 import { UI_SOURCE } from '../ciform/CIForm';
 import type { Dismissal } from '../proposals/model';
 import {
-  QUEUE, dismissedRows, foundBy, leftover, parseKey, undeclaredRows, unseenRows,
-  type DismissedRow, type Drift, type Hop, type Row, type UnseenRow,
+  QUEUE, dismissedRows, foundBy, leftover, parseKey, undeclaredRows, unmatchedRows, unseenRows,
+  type DismissedRow, type Drift, type Hop, type Row, type Unmatched, type UnseenRow,
 } from './model';
 
 export const DEPENDENCIES_SUB = 'Dependencies collectors observe or traffic implies that no intended relationship declares';
@@ -157,7 +157,7 @@ export function Dependencies({ host }: { host: Host }) {
     { label: 'From', cell: (r) => <>{r.from.name} <span className="r-sub">{r.from.type}</span></> },
     { label: 'Relationship', cell: (r) => <span className="mono">{r.relationship}</span> },
     { label: 'To', cell: (r) => <>{r.to.name} <span className="r-sub">{r.to.type}</span></> },
-    { label: 'Found by', cell: (r) => r.rules.map((x) => x === 'observed' && r.sources?.length ? r.sources.join(', ') : x).join(', ') },
+    { label: 'Found by', cell: (r) => r.rules.map((x) => x === 'observed' && r.sources?.length ? r.sources.join(', ') : x).join(', ') + (r.guessed ? ' (a guess)' : '') },
   ];
 
   const unseen = unseenRows(drift);
@@ -180,7 +180,10 @@ export function Dependencies({ host }: { host: Host }) {
       ) : view === 'dismissed' ? (
         <Dismissed rows={dismissed} gone={gone} names={names} undo={undo} />
       ) : view === 'unseen' ? (
-        <Unseen rows={unseen} remove={removeDeclared} />
+        <>
+          <Unseen rows={unseen} remove={removeDeclared} />
+          <UnmatchedEdges rows={unmatchedRows(drift)} />
+        </>
       ) : rows.length === 0 ? (
         <p className="r-empty">
           Nothing undeclared: every dependency the roll-up rules find is declared{dismissed.length ? ' or dismissed' : ''}.
@@ -253,6 +256,13 @@ function Preview({ r, rt, declare, dismiss }: {
       <h3 className="r-pv-h">Why it is proposed</h3>
       <p className="r-quiet">{capital(foundBy(r).join(' and '))}, through:</p>
       <Evidence path={r.path} />
+      {r.guessed ? (
+        <p className="r-quiet">
+          A guess: nothing reported says which component on the way made the connection, so every one there is proposed.
+        </p>
+      ) : r.matched?.length ? (
+        <p className="r-quiet">Attributed by <span className="mono">{r.matched.join(', ')}</span>, which made the connection.</p>
+      ) : null}
     </div>
   );
 }
@@ -298,6 +308,32 @@ function Unseen({ rows, remove }: { rows: UnseenRow[]; remove(u: UnseenRow): voi
         </tbody>
       </table>
     </>
+  );
+}
+
+// UnmatchedEdges lists connections no component claims: a declared
+// dependency may be unseen only because its component doesn't list the
+// process that connects.
+function UnmatchedEdges({ rows }: { rows: Unmatched[] }) {
+  if (!rows.length) return null;
+  return (
+    <Card title="Connections no component claims" count={rows.length}>
+      <p className="r-quiet">
+        Seen, but made by something no component on the host is named like or lists, so they confirm nothing.
+        If one belongs to a component, add the name to it.
+      </p>
+      <ul className="r-list">
+        {rows.map((u) => (
+          <li key={u.from.id + u.to.id} className="r-row">
+            <a href={'#/cis/' + u.from.id}>{u.from.name}</a>
+            <span className="r-sub">to</span>
+            <a href={'#/cis/' + u.to.id}>{u.to.name}</a>
+            <span className="r-sub">{words(u.attribute)}</span>
+            <span className="mono">{u.values.join(', ')}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

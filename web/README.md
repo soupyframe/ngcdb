@@ -105,7 +105,8 @@ The skin is "clean console" (`ui/style.css` tokens).
   that implies it. Declare (an intended edge, with its impact where the
   type lets one edge set it), Not a dependency (dismissal queue
   `dependency`, with a note), both for ticked rows too. "Declared, not
-  seen" lists intended edges nothing confirms (Remove); Dismissed lists
+  seen" lists intended edges nothing confirms (Remove), and the
+  connections whose process no component claims; Dismissed lists
   dismissed pairs (Propose again), and apart those the rules no longer
   find (Forget).
 - **Types** (`#/types`, `#/types/<name>`): the types, the schema files

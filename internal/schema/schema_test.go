@@ -321,6 +321,31 @@ func TestRelationshipTypeRollups(t *testing.T) {
 	}
 }
 
+func TestRelationshipTypeRollupMatch(t *testing.T) {
+	rt := func(m schema.RollupMatch, path ...string) schema.RelationshipType {
+		return schema.RelationshipType{Name: "depends_on", InverseName: "depended_on_by",
+			Rollups: []schema.Rollup{{Name: "application", Path: path, Match: &m}}}
+	}
+	path := []string{"deployed_on", "connects_to|consumes", "exposed_by"}
+	ok := rt(schema.RollupMatch{Step: path[1], Attribute: "processes", Names: path[0]}, path...)
+	require.NoError(t, ok.Check())
+	assert.Contains(t, ok.Definition(), `"match"`)
+	other := rt(schema.RollupMatch{Step: path[1], Attribute: "services", Names: path[0]}, path...)
+	require.NoError(t, other.Check())
+	assert.False(t, schema.SameRelationshipType(ok, other), "a changed match is a changed type")
+
+	for want, bad := range map[string]schema.RelationshipType{
+		`match.step: "connects_to" is not a step`: rt(schema.RollupMatch{Step: "connects_to", Attribute: "processes", Names: path[0]}, path...),
+		`comes after`:           rt(schema.RollupMatch{Step: path[1], Attribute: "processes", Names: path[2]}, path...),
+		`more than once`:        rt(schema.RollupMatch{Step: "a", Attribute: "processes", Names: "a"}, "a", "a"),
+		`match.attribute: "P-"`: rt(schema.RollupMatch{Step: path[1], Attribute: "P-", Names: path[0]}, path...),
+	} {
+		err := bad.Check()
+		require.Error(t, err, want)
+		assert.Contains(t, err.Error(), want)
+	}
+}
+
 func TestRelationshipTypeDeclaredBy(t *testing.T) {
 	base := func() schema.RelationshipType {
 		return schema.RelationshipType{Name: "depends_on", InverseName: "depended_on_by", DeclaredBy: []string{"azure"}}
