@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -767,15 +766,18 @@ type IPVia struct {
 }
 
 // attributeIPs returns, by address, the CIs (not retired) whose IP
-// attributes hold an address that keep accepts.
-func (s *Store) attributeIPs(ctx context.Context, keep func(netip.Addr) bool) (map[netip.Addr][]IPUser, error) {
+// attributes hold one of addrs, or, with addrs nil, any address inside
+// scope (every address if scope is not valid). It reads attribute_address,
+// which holds every address in an attribute value; the types' schemas say
+// which keys count.
+func (s *Store) attributeIPs(ctx context.Context, addrs []netip.Addr, scope netip.Prefix) (map[netip.Addr][]IPUser, error) {
 	types, err := s.ListCITypes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var typeCol, keyCol []string
 	for _, t := range types {
-		_, comp, err := s.compiledCIType(ctx, t.Name)
+		comp, err := s.schemas.Get("ci_type/"+t.Name, t.Version, t.AttributeSchema)
 		if err != nil {
 			return nil, err
 		}
@@ -787,58 +789,49 @@ func (s *Store) attributeIPs(ctx context.Context, keep func(netip.Addr) bool) (m
 	if len(typeCol) == 0 {
 		return out, nil
 	}
+	// Separate statements, so each is planned for the index it can use.
+	where, args := "", []any{typeCol, keyCol}
+	switch {
+	case addrs != nil:
+		texts := make([]string, len(addrs))
+		for i, a := range addrs {
+			texts[i] = a.Unmap().String()
+		}
+		where, args = ` AND a.address = ANY ($3::inet[])`, append(args, texts)
+	case scope.IsValid():
+		where, args = ` AND a.address <<= $3::cidr`, append(args, scope.String())
+	}
 	rows, err := s.db.Query(ctx,
-		`SELECT ci.id, ci.type, ci.name, ci.status, ci.owner, v.key, v.kind, v.source, v.value
-		   FROM ci_attribute_value v JOIN ci ON ci.id = v.ci_id
+		`SELECT ci.id, ci.type, ci.name, ci.status, ci.owner, a.key, a.kind, a.source, host(a.address)
+		   FROM attribute_address a JOIN ci ON ci.id = a.ci_id
 		  WHERE ci.status <> 'retired'
-		    AND (ci.type, v.key) IN (SELECT * FROM unnest($1::text[], $2::text[]))
-		  ORDER BY ci.name, ci.id, v.key, v.kind, v.source`, typeCol, keyCol)
+		    AND (ci.type, a.key) IN (SELECT * FROM unnest($1::text[], $2::text[]))`+where+`
+		  ORDER BY ci.name, ci.id, a.key, a.kind, a.source`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var u IPUser
-		var via IPVia
-		var raw []byte
-		if err := rows.Scan(&u.ID, &u.Type, &u.Name, &u.Status, &u.Owner, &via.Key, &via.Kind, &via.Source, &raw); err != nil {
+		via := IPVia{From: "attribute"}
+		var text string
+		if err := rows.Scan(&u.ID, &u.Type, &u.Name, &u.Status, &u.Owner, &via.Key, &via.Kind, &via.Source, &text); err != nil {
 			return nil, err
 		}
-		via.From = "attribute"
-		for _, addr := range ipsIn(raw) {
-			if !keep(addr) {
-				continue
-			}
-			users := out[addr]
-			if n := len(users); n > 0 && users[n-1].ID == u.ID {
-				users[n-1].Via = append(users[n-1].Via, via)
-			} else {
-				uu := u
-				uu.Via = []IPVia{via}
-				users = append(users, uu)
-			}
-			out[addr] = users
+		addr, err := netip.ParseAddr(text)
+		if err != nil {
+			return nil, err
 		}
+		users := out[addr]
+		if n := len(users); n > 0 && users[n-1].ID == u.ID {
+			users[n-1].Via = append(users[n-1].Via, via)
+		} else {
+			u.Via = []IPVia{via}
+			users = append(users, u)
+		}
+		out[addr] = users
 	}
 	return out, rows.Err()
-}
-
-// ipsIn parses an attribute value holding an address or a list of them.
-func ipsIn(raw []byte) []netip.Addr {
-	var one string
-	var many []string
-	if json.Unmarshal(raw, &one) == nil {
-		many = []string{one}
-	} else if json.Unmarshal(raw, &many) != nil {
-		return nil
-	}
-	var out []netip.Addr
-	for _, s := range many {
-		if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
-			out = append(out, a.Unmap())
-		}
-	}
-	return out
 }
 
 // addRecordUser adds the CI of an address record to users.
@@ -911,7 +904,7 @@ func (s *Store) Resolve(ctx context.Context, ip string) (Resolution, error) {
 		case !errors.Is(err, ErrNotFound):
 			return err
 		}
-		users, err := tx.attributeIPs(ctx, func(a netip.Addr) bool { return a == addr })
+		users, err := tx.attributeIPs(ctx, []netip.Addr{addr}, netip.Prefix{})
 		if err != nil {
 			return err
 		}
@@ -1019,7 +1012,7 @@ func (s *Store) usedIn(ctx context.Context, scope netip.Prefix, gateway *string)
 	if err != nil {
 		return nil, err
 	}
-	users, err := s.attributeIPs(ctx, scope.Contains)
+	users, err := s.attributeIPs(ctx, nil, scope)
 	if err != nil {
 		return nil, err
 	}

@@ -13,23 +13,24 @@ import (
 
 // AddressUsers returns, for each address, the CIs (not retired) that use
 // it: the CI of its address record, then CIs whose IP attributes hold it
-// (any kind and source), as GET /api/resolve finds them. One pass over the
-// IP attributes serves every address, so a request with many edges by
-// address costs the same as one.
+// (any kind and source), as GET /api/resolve finds them. One query serves
+// every address, so a request with many edges by address costs about the
+// same as one.
 func (s *Store) AddressUsers(ctx context.Context, addrs []netip.Addr) (map[netip.Addr][]IPUser, error) {
-	want := make(map[netip.Addr]bool, len(addrs))
-	texts := make([]string, 0, len(addrs))
-	for _, a := range addrs {
-		a = a.Unmap()
-		if !want[a] {
-			want[a] = true
-			texts = append(texts, a.String())
-		}
+	want := make([]netip.Addr, len(addrs))
+	for i, a := range addrs {
+		want[i] = a.Unmap().WithZone("")
 	}
+	slices.SortFunc(want, netip.Addr.Compare)
+	want = slices.Compact(want)
 	if len(want) == 0 {
 		return map[netip.Addr][]IPUser{}, nil
 	}
-	users, err := s.attributeIPs(ctx, func(a netip.Addr) bool { return want[a] })
+	texts := make([]string, len(want))
+	for i, a := range want {
+		texts[i] = a.String()
+	}
+	users, err := s.attributeIPs(ctx, want, netip.Prefix{})
 	if err != nil {
 		return nil, err
 	}

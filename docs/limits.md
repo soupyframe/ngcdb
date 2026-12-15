@@ -6,7 +6,8 @@ fits an estate, and again before relying on one of the features below.
 
 ## Measured
 
-ngcdb is built for an estate of about 1,000 hosts. The release benchmark,
+ngcdb is built for an estate of about 1,000 hosts, and has been measured
+at 10,000. The release benchmark,
 [`scripts/bench.sh`](../scripts/bench.sh), seeds a server through its API
 with 1,000 hosts, 400,000 package installs and 20,000 addresses. It then
 times the paths that must stay fast, and fails if a target is missed. It
@@ -14,13 +15,13 @@ runs before every release ([releasing.md](releasing.md)).
 
 | Path | Target | 1,000 hosts | 10,000 hosts |
 |---|---|---|---|
-| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 411 ms | 3.2 s |
-| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 35 ms | 43 ms |
-| An agent run that changes nothing, p95 | < 5 s | 136 ms | 477 ms |
-| The same, for a server 40% of the hosts connect to, p95 | < 5 s | 221 ms | 805 ms |
-| Agent runs a second, 8 at once | every host once per 10 minutes | 38 (needs 1.7) | **9 (needs 16.7): missed** |
-| Impact by name, p95 | | 60 ms | 363 ms |
-| Edge drift of one CI, p95 | | 311 ms | 3.8 s |
+| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 447 ms | 3.3 s |
+| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 42 ms | 41 ms |
+| An agent run that changes nothing, p95 | < 5 s | 110 ms | 143 ms |
+| The same, for a server 40% of the hosts connect to, p95 | < 5 s | 186 ms | 927 ms |
+| Agent runs a second, 8 at once | every host once per 10 minutes | 48 (needs 1.7) | 42 (needs 16.7) |
+| Impact by name, p95 | | 68 ms | 352 ms |
+| Edge drift of one CI, p95 | | 380 ms | 3.8 s |
 
 Measured in December 2026 on a 12-thread laptop that ran the server, the
 database and the agents. Each host has 400 packages, 40 services and 30
@@ -28,10 +29,10 @@ outbound connections, two of them to a few shared servers. The database is
 new, without months of history, and doesn't wait for writes to reach the
 disk.
 
-At 10,000 hosts everything answers in time, but that laptop can't take in
-every agent's report every 10 minutes (see agents on large estates,
-below). `scripts/bench.sh 10000` runs the benchmark at that size (about 30
-minutes), or at any other, so you can try an estate's own.
+10,000 hosts meet every target. The slow spots there are the inventory and
+edge drift, at 3 to 4 seconds. `scripts/bench.sh 10000` runs the benchmark
+at that size (about 15 minutes), or at any other, so you can try an
+estate's own, on the hardware it will have.
 
 A scalability review timed larger estates on a laptop, seeded with up to
 50,000 hosts. Use these figures to see how things grow, not as promises:
@@ -47,11 +48,10 @@ A scalability review timed larger estates on a laptop, seeded with up to
 
 Known, with the fix planned:
 
-- **Agents on large estates:** to match the addresses a host connects to,
-  each agent run reads the addresses of every CI, so a run takes longer the
-  more hosts there are. Planned: a table of addresses, kept on write.
 - **Finding a CI by name:** there is no index on lower-cased names or
-  identity values yet. Planned: an index and a lookup table.
+  identity values yet. It is now the largest part of an agent run on a
+  large estate, as each port is matched to an application by name.
+  Planned: an index and a lookup table.
 - **Roll-ups for one CI:** these load every edge, not only the ones within
   reach. Planned: load only what is reachable.
 - **Large CI lists:** `GET /api/cis` pages by offset and computes

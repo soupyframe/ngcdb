@@ -163,10 +163,9 @@ type ipamIndex struct {
 func (s *Store) loadIPAMIndex(ctx context.Context, scope netip.Prefix) (ipamIndex, error) {
 	var ix ipamIndex
 	var cidr *string
-	keep := func(netip.Addr) bool { return true }
 	if scope.IsValid() {
 		c := scope.String()
-		cidr, keep = &c, scope.Contains
+		cidr = &c
 	}
 	rows, err := s.db.Query(ctx,
 		// A gateway counts wherever it lies, also when its prefix contains
@@ -222,7 +221,7 @@ func (s *Store) loadIPAMIndex(ctx context.Context, scope netip.Prefix) (ipamInde
 			usedSet[netip.MustParseAddr(h)] = true
 		}
 	}
-	users, err := s.attributeIPs(ctx, keep)
+	users, err := s.attributeIPs(ctx, nil, scope)
 	if err != nil {
 		return ix, err
 	}

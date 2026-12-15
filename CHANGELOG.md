@@ -27,10 +27,14 @@ the upgrade notes and the record.
 
 ## Unreleased
 
-- Ingest writes an item's relationships together instead of one by one. An
-  unchanged agent run is about three times as fast (136 ms, was 435 ms,
-  for a host with 30 connections), and one for a server 430 hosts connect
-  to about ten times (0.2 s, was 2.1 s).
+- **Migration 29** adds a table of the addresses in CIs' attributes, filled
+  from the values already stored. Agent runs, address lookups and prefix
+  usage read it instead of going through every CI.
+- Ingest writes an item's relationships together instead of one by one.
+- Together these make an unchanged agent run about four times as fast with
+  1,000 hosts (110 ms, was 435 ms, for a host with 30 connections), and ten
+  times for a server 430 hosts connect to (0.2 s, was 2.1 s). With 10,000
+  hosts a laptop takes in 42 agent runs a second, where 16.7 are needed.
 - A source's relationships that it no longer reports are all deleted. Only
   the first 5,000 of a CI were looked at before.
 - The release benchmark runs at 10,000 hosts (it failed past about 3,000,
