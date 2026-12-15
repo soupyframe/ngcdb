@@ -27,10 +27,16 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- Ingest writes an item's relationships together instead of one by one. An
+  unchanged agent run is about three times as fast (136 ms, was 435 ms,
+  for a host with 30 connections), and one for a server 430 hosts connect
+  to about ten times (0.2 s, was 2.1 s).
+- A source's relationships that it no longer reports are all deleted. Only
+  the first 5,000 of a CI were looked at before.
 - The release benchmark runs at 10,000 hosts (it failed past about 3,000,
-  for want of valid addresses) and also times agents reporting at once, a
-  host with many inbound connections, impact by name and edge drift;
-  [docs/limits.md](docs/limits.md) has the results.
+  for want of valid addresses). Its hosts have as many connections as real
+  ones, and it also times agents reporting at once, shared servers, impact
+  by name and edge drift; [docs/limits.md](docs/limits.md) has the results.
 - **Security:** a host's ingest token could write any CI of its types by
   sending that CI's identity, and so rewrite another host's observed
   values, packages and relationships. A run with an ingest token now fails

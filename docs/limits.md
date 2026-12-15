@@ -14,33 +14,31 @@ runs before every release ([releasing.md](releasing.md)).
 
 | Path | Target | 1,000 hosts | 10,000 hosts |
 |---|---|---|---|
-| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 147 ms | 738 ms |
-| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 17 ms | 19 ms |
-| An agent run that changes nothing, p95 | < 5 s | 98 ms | 136 ms |
-| Agent runs a second, 8 at once | every host once per 10 minutes | 69 (needs 1.7) | 34 (needs 16.7) |
-| Impact by name, p95 | | 42 ms | 315 ms |
-| Edge drift of one CI, p95 | | 27 ms | 294 ms |
-| An agent run that changes nothing, for a host half the others connect to, p95 | | 2 s (500 peers) | 19 s (5,000 peers) |
+| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 411 ms | 3.2 s |
+| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 35 ms | 43 ms |
+| An agent run that changes nothing, p95 | < 5 s | 136 ms | 477 ms |
+| The same, for a server 40% of the hosts connect to, p95 | < 5 s | 221 ms | 805 ms |
+| Agent runs a second, 8 at once | every host once per 10 minutes | 38 (needs 1.7) | **9 (needs 16.7): missed** |
+| Impact by name, p95 | | 60 ms | 363 ms |
+| Edge drift of one CI, p95 | | 311 ms | 3.8 s |
 
 Measured in December 2026 on a 12-thread laptop that ran the server, the
-database and the agents. `scripts/bench.sh 10000` scales every count to
-10,000 hosts (4 million package installs, 200,000 addresses; about 20
-minutes), or to any number, so you can try an estate's own size.
+database and the agents. Each host has 400 packages, 40 services and 30
+outbound connections, two of them to a few shared servers. The database is
+new, without months of history, and doesn't wait for writes to reach the
+disk.
 
-10,000 hosts meet every target, but read that with care. The benchmark's
-hosts have one outbound connection each; real ones have more, and each
-makes a run slower (see busy hosts, below). Its database is new, without
-months of history, and doesn't wait for writes to reach the disk.
+At 10,000 hosts everything answers in time, but that laptop can't take in
+every agent's report every 10 minutes (see agents on large estates,
+below). `scripts/bench.sh 10000` runs the benchmark at that size (about 30
+minutes), or at any other, so you can try an estate's own.
 
 A scalability review timed larger estates on a laptop, seeded with up to
 50,000 hosts. Use these figures to see how things grow, not as promises:
 
 | What | Size | Time |
 |---|---|---|
-| An agent run that changes nothing | 1,000 hosts | 74 ms |
-| The same | 50,000 hosts | 262 ms |
 | Finding a CI by name (impact `name=`, failure reports) | 50,000 hosts | 430 ms |
-| An agent run that changes nothing, for a host with 5,000 inbound peers | | 17 s |
 | Roll-ups (edge drift) for one CI | 600,000 edges | 4.1 s |
 | An audit log page | 5 million rows | 10 ms |
 | An audit log search for an actor who changed nothing | 5 million rows | 1.7 s |
@@ -49,9 +47,9 @@ A scalability review timed larger estates on a laptop, seeded with up to
 
 Known, with the fix planned:
 
-- **Busy hosts:** ingest writes edge by edge. A host that thousands of
-  peers connect to (a database, a proxy) makes each agent run slow, even
-  when nothing changed. Planned: bulk upserts that skip unchanged edges.
+- **Agents on large estates:** to match the addresses a host connects to,
+  each agent run reads the addresses of every CI, so a run takes longer the
+  more hosts there are. Planned: a table of addresses, kept on write.
 - **Finding a CI by name:** there is no index on lower-cased names or
   identity values yet. Planned: an index and a lookup table.
 - **Roll-ups for one CI:** these load every edge, not only the ones within
