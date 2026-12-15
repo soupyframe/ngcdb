@@ -56,13 +56,15 @@ type scale struct {
 	apps        int // applications, each deployed on 2-4 VMs
 	services    int // services, each depending on 4 applications
 	records     int // IPAM address records, besides the hosts' own addresses
-	peers       int // hosts connecting in to the one busy host
+	conns       int // outbound connections per host, to other hosts' ports
+	shared      int // servers every host talks to (DNS, logs, a proxy): two of each host's connections
+	svcs        int // services per host
 }
 
 func scaleFor(hosts int) scale {
 	f := func(n int) int { return max(1, n*hosts/1000) }
 	return scale{hosts: hosts, hypervisors: f(50), packages: 400, catalogue: 3000, endpoints: 4,
-		apps: f(300), services: f(60), records: f(19000), peers: hosts / 2}
+		apps: f(300), services: f(60), records: f(19000), conns: min(30, hosts/2), shared: 5, svcs: 40}
 }
 
 // TestScale seeds a server through its API at release scale and checks the
@@ -88,8 +90,8 @@ func TestScale(t *testing.T) {
 	b := newBench(t)
 	started := time.Now()
 	b.seed(sc)
-	t.Logf("seeded %d hosts (%d hypervisors), %d package installs, %d applications, %d services, %d addresses in %s",
-		sc.hosts, sc.hypervisors, sc.hosts*sc.packages, sc.apps, sc.services, sc.hosts+sc.records, time.Since(started).Round(time.Second))
+	t.Logf("seeded %d hosts (%d hypervisors), %d connections, %d package installs, %d applications, %d services, %d addresses in %s",
+		sc.hosts, sc.hypervisors, sc.hosts*sc.conns, sc.hosts*sc.packages, sc.apps, sc.services, sc.hosts+sc.records, time.Since(started).Round(time.Second))
 
 	// The impact being timed is real: a hypervisor takes its VMs, their
 	// applications and services with it.
@@ -121,8 +123,7 @@ func TestScale(t *testing.T) {
 	add(b.measure("edge drift of one CI", 10, 0, func(i int) string {
 		return "/api/cis/" + b.ids[b.hosts[i*31%len(b.hosts)]] + "/edge-drift"
 	}))
-	// Last, as it adds edges the measures above would walk.
-	add(b.busyHost(sc, 5))
+	add(b.sharedRuns(sc, 10))
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n| Measure | Runs | p50 | p95 | Max | Target |\n|---|---|---|---|---|---|\n")
@@ -295,6 +296,36 @@ func (sc scale) at(n int) string {
 // addr is host i's address: the tenth of the first /22 onwards, 1,000 to a /22.
 func (sc scale) addr(i int) string { return sc.at((i/1000)*1024 + 10 + i%1000) }
 
+// ports are the ports hosts listen on; a scale's endpoints are the first few.
+var ports = []int{22, 443, 9100, 5432, 8080, 8443}
+
+// conn is one end of a connection: a host, by index, and its port.
+type conn struct{ host, port int }
+
+// connections draws each host's outbound connections, two to the shared
+// servers (the first VMs) and the rest to any host, and lists the hosts
+// that connect in to each port.
+func (sc scale) connections() (out [][]conn, in map[conn][]int) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	out, in = make([][]conn, sc.hosts), map[conn][]int{}
+	for i := range out {
+		for tries := 0; len(out[i]) < sc.conns && tries < 100*sc.conns; tries++ {
+			c := conn{rng.IntN(sc.hosts), ports[rng.IntN(sc.endpoints)]}
+			if len(out[i]) < 2 {
+				c = conn{sc.hypervisors + rng.IntN(sc.shared), 443}
+			}
+			if c.host == i || slices.Contains(out[i], c) {
+				continue
+			}
+			out[i] = append(out[i], c)
+			if !slices.Contains(in[c], i) {
+				in[c] = append(in[c], i)
+			}
+		}
+	}
+	return out, in
+}
+
 func (b *bench) seed(sc scale) {
 	t := b.t
 	rng := rand.New(rand.NewPCG(1, 2))
@@ -321,7 +352,7 @@ func (b *bench) seed(sc scale) {
 		for h := c * 10; h < min(sc.hypervisors, (c+1)*10); h++ {
 			items = append(items, ingest.Item{Type: "server", Name: b.hosts[h],
 				Identity:      map[string]json.RawMessage{"fqdn": raw(b.hosts[h])},
-				Observed:      map[string]json.RawMessage{"cluster": raw(fmt.Sprintf("pve-%d", c)), "memory_mb": raw(524288)},
+				Observed:      map[string]json.RawMessage{"cluster": raw(fmt.Sprintf("pve-%d", c)), "memory_mb": raw(524288), "ip_addresses": raw([]string{sc.addr(h)})},
 				Relationships: []ingest.Edge{}})
 		}
 		for v := sc.hypervisors; v < sc.hosts; v++ {
@@ -331,7 +362,7 @@ func (b *bench) seed(sc scale) {
 			}
 			items = append(items, ingest.Item{Type: "vm", Name: b.hosts[v],
 				Identity: map[string]json.RawMessage{"fqdn": raw(b.hosts[v])},
-				Observed: map[string]json.RawMessage{"vmid": raw(100 + v), "vcpus": raw(4), "memory_mb": raw(8192)},
+				Observed: map[string]json.RawMessage{"vmid": raw(100 + v), "vcpus": raw(4), "memory_mb": raw(8192), "ip_addresses": raw([]string{sc.addr(v)})},
 				Relationships: []ingest.Edge{{Type: "runs_on",
 					To: ingest.Ref{Type: "server", Identity: map[string]json.RawMessage{"fqdn": raw(b.hosts[h])}}}}})
 		}
@@ -344,10 +375,15 @@ func (b *bench) seed(sc scale) {
 		}
 	}
 
-	// Every host enrols and sends its agent snapshot: identity, facts,
-	// packages, and endpoints, one of them connecting to a database port
-	// on another host by address.
-	dbPort := 5432
+	// Every host enrols and sends its agent snapshot, as ngcdb-agent does:
+	// identity, facts, services, packages, a connects_to edge per outbound
+	// connection, and its listening ports, each written only if a host
+	// connects in or an application exposes it.
+	out, in := sc.connections()
+	services := make([]map[string]any, sc.svcs)
+	for s := range services {
+		services[s] = map[string]any{"name": fmt.Sprintf("svc-%02d", s), "process": fmt.Sprintf("proc-%02d", s)}
+	}
 	b.parallel(sc.hosts, func(i int) error {
 		fqdn := b.hosts[i]
 		var enrolled ingest.Enrolment
@@ -360,18 +396,29 @@ func (b *bench) seed(sc scale) {
 			pkgs[p] = ingest.Package{Name: pkgName(n), Version: fmt.Sprintf("1.%d.%d-1", n%10, (n+i)%3), Arch: "x86_64"}
 		}
 		host := ingest.Ref{Type: typeOf(i), Identity: map[string]json.RawMessage{"fqdn": raw(fqdn)}}
-		items := []ingest.Item{{Type: typeOf(i), Name: fqdn,
+		item := ingest.Item{Type: typeOf(i), Name: fqdn,
 			Identity: map[string]json.RawMessage{"fqdn": raw(fqdn)},
-			Observed: map[string]json.RawMessage{"os": raw("Debian GNU/Linux 12"), "ip_addresses": raw([]string{sc.addr(i)})},
-			Packages: pkgs,
-			Relationships: []ingest.Edge{{Type: "connects_to", To: ingest.Ref{Type: "endpoint", Address: sc.addr((i + 1) % sc.hosts),
-				Match: map[string]json.RawMessage{"port": raw(dbPort)}}}}}}
-		for e := range sc.endpoints {
-			port := []int{22, 443, 9100, dbPort, 8080, 8443}[e%6]
+			Observed: map[string]json.RawMessage{"os": raw("Debian GNU/Linux 12"), "ip_addresses": raw([]string{sc.addr(i)}),
+				"services": raw(services)},
+			Packages: pkgs, Relationships: []ingest.Edge{}}
+		for n, c := range out[i] {
+			item.Relationships = append(item.Relationships, ingest.Edge{Type: "connects_to",
+				To: ingest.Ref{Type: "endpoint", Address: sc.addr(c.host),
+					Match: map[string]json.RawMessage{"protocol": raw("tcp"), "port": raw(c.port)}},
+				Attributes: raw(map[string]any{"processes": []string{fmt.Sprintf("proc-%02d", n%sc.svcs)}})})
+		}
+		items := []ingest.Item{item}
+		for e, port := range ports[:sc.endpoints] {
+			process := fmt.Sprintf("proc-%02d", e)
+			edges := []ingest.Edge{{Type: "listens_on", To: host}, {Type: "exposed_by", To: ingest.Ref{Type: "application",
+				Name: process, Match: map[string]json.RawMessage{"listen_ports": raw(port)}}}}
+			for _, peer := range in[conn{i, port}] {
+				edges = append(edges, ingest.Edge{Type: "consumed_by", To: ingest.Ref{Address: sc.addr(peer)}})
+			}
 			items = append(items, ingest.Item{Type: "endpoint", Name: fmt.Sprintf("%s:%d", fqdn, port),
 				Identity:      map[string]json.RawMessage{"endpoint_ref": raw(fmt.Sprintf("%s/tcp/%d", fqdn, port))},
-				Observed:      map[string]json.RawMessage{"port": raw(port), "protocol": raw("tcp"), "process_name": raw("svc")},
-				Relationships: []ingest.Edge{{Type: "listens_on", To: host}}})
+				Observed:      map[string]json.RawMessage{"port": raw(port), "protocol": raw("tcp"), "process_name": raw(process)},
+				Relationships: edges, WhenLinked: []string{"exposed_by", "consumed_by"}})
 		}
 		req := ingest.Request{Mode: ingest.ModeSnapshot, Scope: map[string]string{"host": fqdn}, Items: items}
 		var resp ingest.Response
@@ -387,7 +434,7 @@ func (b *bench) seed(sc scale) {
 		return nil
 	})
 	// A second round, so the connections between hosts resolve (each host's
-	// peer has its endpoints by now) and the snapshots kept are unchanged runs.
+	// peers have their endpoints by now) and the snapshots kept are unchanged runs.
 	b.parallel(sc.hosts, func(i int) error {
 		return b.fetch("POST", "/api/ingest/agent", b.secrets[b.hosts[i]], b.snapshots[b.hosts[i]], nil)
 	})
@@ -484,7 +531,7 @@ func (b *bench) agentRuns(sc scale, n int) result {
 		require.Equal(b.t, http.StatusOK, code, "%s: %s", fqdn, out)
 		var resp ingest.Response
 		require.NoError(b.t, json.Unmarshal(out, &resp))
-		require.Equal(b.t, len(b.snapshots[fqdn].Items), resp.Counts.Unchanged, "%s: an unchanged run writes nothing: %s", fqdn, out)
+		requireUnchanged(b.t, fqdn, resp)
 		times[i] = d
 	}
 	return summarize("unchanged agent run", targetAgentRun, times)
@@ -531,39 +578,40 @@ func (b *bench) agentsAtOnce(sc scale, n, workers int) result {
 	return summarize(fmt.Sprintf("agent runs, %d at once (%.0f/s, needs %.1f/s)", workers, rate, need), targetAgentRun, times)
 }
 
-// busyHost makes one host's database port consumed by many peers, as its
-// agent would report them, then times its unchanged runs.
-func (b *bench) busyHost(sc scale, n int) result {
+// sharedRuns times unchanged runs of the shared servers, which a large part
+// of the estate connects to.
+func (b *bench) sharedRuns(sc scale, n int) result {
 	b.t.Helper()
-	fqdn := b.hosts[sc.hypervisors]
-	req := b.snapshots[fqdn]
-	req.Items = slices.Clone(req.Items)
-	for i, it := range req.Items {
-		if it.Type != "endpoint" || string(it.Observed["port"]) != "5432" {
-			continue
-		}
-		it.Relationships = slices.Clone(it.Relationships)
-		for p := range sc.peers {
-			it.Relationships = append(it.Relationships, ingest.Edge{Type: "consumed_by",
-				To: ingest.Ref{Address: sc.addr((sc.hypervisors + 1 + p) % sc.hosts)}})
-		}
-		req.Items[i] = it
-	}
 	times := make([]time.Duration, n)
-	for i := range n + 1 { // the first run writes the edges
-		code, out, d, err := b.call("POST", "/api/ingest/agent", b.secrets[fqdn], req)
+	peers := 0
+	for i := range n {
+		fqdn := b.hosts[sc.hypervisors+i%sc.shared]
+		inbound := 0
+		for _, it := range b.snapshots[fqdn].Items {
+			for _, e := range it.Relationships {
+				if e.Type == "consumed_by" {
+					inbound++
+				}
+			}
+		}
+		peers = max(peers, inbound)
+		code, out, d, err := b.call("POST", "/api/ingest/agent", b.secrets[fqdn], b.snapshots[fqdn])
 		require.NoError(b.t, err)
 		require.Equal(b.t, http.StatusOK, code, "%s: %s", fqdn, out)
 		var resp ingest.Response
 		require.NoError(b.t, json.Unmarshal(out, &resp))
-		require.Zero(b.t, resp.Counts.Failed, "%+v", resp.Errors)
-		require.Empty(b.t, resp.Unresolved)
-		if i == 0 {
-			b.t.Logf("a busy host's first run with %d peers: %s", sc.peers, ms(d))
-			continue
-		}
-		require.Equal(b.t, len(req.Items), resp.Counts.Unchanged, "an unchanged run writes nothing")
-		times[i-1] = d
+		requireUnchanged(b.t, fqdn, resp)
+		times[i] = d
 	}
-	return summarize(fmt.Sprintf("unchanged run, host with %d peers", sc.peers), 0, times)
+	return summarize(fmt.Sprintf("unchanged run, shared server (%d peers)", peers), targetAgentRun, times)
+}
+
+// requireUnchanged checks that a resent snapshot wrote nothing and that
+// every connection in it was found.
+func requireUnchanged(t *testing.T, fqdn string, resp ingest.Response) {
+	t.Helper()
+	c := resp.Counts
+	require.Equal(t, c.Received, c.Unchanged+c.Skipped, "%s: an unchanged run writes nothing: %+v", fqdn, c)
+	require.Zero(t, c.RelationshipsCreated+c.RelationshipsUpdated+c.RelationshipsDeleted, "%s: %+v", fqdn, c)
+	require.Empty(t, resp.Unresolved, fqdn)
 }
