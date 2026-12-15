@@ -68,7 +68,7 @@ the upgrade notes and the record.
 - Dependencies: Go and web minor updates; klauspost/compress 1.20.2 (used
   by the integration tests only).
 
-Upgrade: apply the schema pack.
+Upgrade: migration 29; apply the schema pack.
 
 ## 0.2.0 (2026-12-13)
 
