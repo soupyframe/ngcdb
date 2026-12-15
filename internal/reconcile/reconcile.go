@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package reconcile turns ingest requests into CI store writes:
-// identification by ordered identity keys, observed attribute upserts,
-// observed relationships, and stale detection for snapshots. MVP scope:
-// simple identity rules only; source precedence and the stale → retired step
-// come later.
+// identification by ordered identity keys, observed attribute upserts per
+// source, observed relationships (by identity, address or name), and stale
+// detection for snapshots. Each source's values are stored side by side;
+// which one is effective is decided when they are read, by the type's
+// source precedence (x-ngcdb-sources, in internal/store). A stale CI is
+// never retired here: a person retires it, and one observed again is
+// active once more.
 package reconcile
 
 import (
