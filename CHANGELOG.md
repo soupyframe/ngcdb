@@ -27,6 +27,10 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- The release benchmark runs at 10,000 hosts (it failed past about 3,000,
+  for want of valid addresses) and also times agents reporting at once, a
+  host with many inbound connections, impact by name and edge drift;
+  [docs/limits.md](docs/limits.md) has the results.
 - **Security:** a host's ingest token could write any CI of its types by
   sending that CI's identity, and so rewrite another host's observed
   values, packages and relationships. A run with an ingest token now fails

@@ -7,6 +7,7 @@ package bench_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,12 +56,13 @@ type scale struct {
 	apps        int // applications, each deployed on 2-4 VMs
 	services    int // services, each depending on 4 applications
 	records     int // IPAM address records, besides the hosts' own addresses
+	peers       int // hosts connecting in to the one busy host
 }
 
 func scaleFor(hosts int) scale {
 	f := func(n int) int { return max(1, n*hosts/1000) }
 	return scale{hosts: hosts, hypervisors: f(50), packages: 400, catalogue: 3000, endpoints: 4,
-		apps: f(300), services: f(60), records: f(19000)}
+		apps: f(300), services: f(60), records: f(19000), peers: hosts / 2}
 }
 
 // TestScale seeds a server through its API at release scale and checks the
@@ -69,7 +72,8 @@ func scaleFor(hosts int) scale {
 //	NGCDB_BENCH=1 go test -tags=integration -run TestScale -timeout 60m -v ./internal/bench
 //
 // Addresses are from 198.18.0.0/15, the range set aside for benchmarks
-// (RFC 2544), as the documentation ranges are too small.
+// (RFC 2544), as the documentation ranges are too small; past 128,000
+// addresses (6,400 hosts) they are from 10.0.0.0/8.
 func TestScale(t *testing.T) {
 	if os.Getenv("NGCDB_BENCH") != "1" {
 		t.Skip("set NGCDB_BENCH=1 to run the benchmark (scripts/bench.sh)")
@@ -108,10 +112,17 @@ func TestScale(t *testing.T) {
 		return "/api/impact?depth=10&ci=" + b.ids[starts[i]]
 	}))
 	add(b.agentRuns(sc, 50))
+	add(b.agentsAtOnce(sc, 400, 8))
 	add(b.measure("list VMs", 10, 0, func(int) string { return "/api/cis?type=vm" }))
 	add(b.measure("package query", 10, 0, func(i int) string { return "/api/packages?name=" + pkgName(i*97%sc.catalogue) }))
 	add(b.measure("prefixes", 10, 0, func(int) string { return "/api/prefixes" }))
 	add(b.measure("audit log", 10, 0, func(int) string { return "/api/audit-log?limit=100" }))
+	add(b.measure("impact by name", 10, 0, func(i int) string { return "/api/impact?name=" + b.hosts[i*31%len(b.hosts)] }))
+	add(b.measure("edge drift of one CI", 10, 0, func(i int) string {
+		return "/api/cis/" + b.ids[b.hosts[i*31%len(b.hosts)]] + "/edge-drift"
+	}))
+	// Last, as it adds edges the measures above would walk.
+	add(b.busyHost(sc, 5))
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n| Measure | Runs | p50 | p95 | Max | Target |\n|---|---|---|---|---|---|\n")
@@ -262,11 +273,27 @@ func raw(v any) json.RawMessage {
 
 func pkgName(i int) string { return fmt.Sprintf("pkg-%04d", i) }
 
-// addr is host i's address: 198.18.0.10 onwards, 1,000 to a /22.
-func addr(i int) string {
-	n := (i/1000)*1024 + 10 + i%1000
-	return fmt.Sprintf("198.18.%d.%d", n/256, n%256)
+// network is the range a scale's addresses are from: the benchmark range,
+// or 10.0.0.0/8 when that is too small.
+func (sc scale) network() netip.Prefix {
+	if sc.blocks() <= 128 {
+		return netip.MustParsePrefix("198.18.0.0/15")
+	}
+	return netip.MustParsePrefix("10.0.0.0/8")
 }
+
+// blocks is how many /22s the addresses fill, 1,000 in each.
+func (sc scale) blocks() int { return (sc.hosts + sc.records + 999) / 1000 }
+
+// at is the nth address of the scale's network.
+func (sc scale) at(n int) string {
+	a := sc.network().Addr().As4()
+	binary.BigEndian.PutUint32(a[:], binary.BigEndian.Uint32(a[:])+uint32(n))
+	return netip.AddrFrom4(a).String()
+}
+
+// addr is host i's address: the tenth of the first /22 onwards, 1,000 to a /22.
+func (sc scale) addr(i int) string { return sc.at((i/1000)*1024 + 10 + i%1000) }
 
 func (b *bench) seed(sc scale) {
 	t := b.t
@@ -335,9 +362,9 @@ func (b *bench) seed(sc scale) {
 		host := ingest.Ref{Type: typeOf(i), Identity: map[string]json.RawMessage{"fqdn": raw(fqdn)}}
 		items := []ingest.Item{{Type: typeOf(i), Name: fqdn,
 			Identity: map[string]json.RawMessage{"fqdn": raw(fqdn)},
-			Observed: map[string]json.RawMessage{"os": raw("Debian GNU/Linux 12"), "ip_addresses": raw([]string{addr(i)})},
+			Observed: map[string]json.RawMessage{"os": raw("Debian GNU/Linux 12"), "ip_addresses": raw([]string{sc.addr(i)})},
 			Packages: pkgs,
-			Relationships: []ingest.Edge{{Type: "connects_to", To: ingest.Ref{Type: "endpoint", Address: addr((i + 1) % sc.hosts),
+			Relationships: []ingest.Edge{{Type: "connects_to", To: ingest.Ref{Type: "endpoint", Address: sc.addr((i + 1) % sc.hosts),
 				Match: map[string]json.RawMessage{"port": raw(dbPort)}}}}}}
 		for e := range sc.endpoints {
 			port := []int{22, 443, 9100, dbPort, 8080, 8443}[e%6]
@@ -391,19 +418,15 @@ func (b *bench) seed(sc scale) {
 		Scope: map[string]string{"catalogue": "bench"}, Items: items}, &resp)
 	require.Zero(t, resp.Counts.Failed, "%+v", resp.Errors)
 
-	// IPAM: the /15, a /22 per thousand addresses, and address records in
-	// the space the hosts leave free.
-	total := sc.hosts + sc.records
-	b.must("POST", "/api/prefixes", b.token, map[string]any{"prefix": "198.18.0.0/15", "name": "bench"}, nil)
-	blocks := (total + 999) / 1000
-	require.LessOrEqual(t, blocks, 128, "the benchmark range holds 128,000 addresses")
-	for p := range blocks {
-		n := p * 1024
+	// IPAM: the whole range, a /22 per thousand addresses, and address
+	// records in the space the hosts leave free.
+	b.must("POST", "/api/prefixes", b.token, map[string]any{"prefix": sc.network().String(), "name": "bench"}, nil)
+	for p := range sc.blocks() {
 		b.must("POST", "/api/prefixes", b.token, map[string]any{
-			"prefix": fmt.Sprintf("198.18.%d.0/22", n/256), "gateway": fmt.Sprintf("198.18.%d.1", n/256)}, nil)
+			"prefix": sc.at(p*1024) + "/22", "gateway": sc.at(p*1024 + 1)}, nil)
 	}
 	b.parallel(sc.records, func(r int) error {
-		return b.fetch("POST", "/api/ip-addresses", b.token, map[string]any{"address": addr(sc.hosts + r),
+		return b.fetch("POST", "/api/ip-addresses", b.token, map[string]any{"address": sc.addr(sc.hosts + r),
 			"status": "reserved", "dns_name": fmt.Sprintf("rec%05d.example.local", r)}, nil)
 	})
 
@@ -465,4 +488,82 @@ func (b *bench) agentRuns(sc scale, n int) result {
 		times[i] = d
 	}
 	return summarize("unchanged agent run", targetAgentRun, times)
+}
+
+// agentsAtOnce resends n hosts' snapshots from several agents at a time and
+// checks the server keeps up with the estate: every host once per 10 minutes.
+func (b *bench) agentsAtOnce(sc scale, n, workers int) result {
+	b.t.Helper()
+	times := make([]time.Duration, n)
+	next := make(chan int)
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	started := time.Now()
+	for range workers {
+		wg.Go(func() {
+			var first error
+			for i := range next {
+				fqdn := b.hosts[(i*37)%sc.hosts]
+				code, out, d, err := b.call("POST", "/api/ingest/agent", b.secrets[fqdn], b.snapshots[fqdn])
+				if err == nil && code != http.StatusOK {
+					err = fmt.Errorf("%s: %d %s", fqdn, code, out)
+				}
+				if first == nil {
+					first = err
+				}
+				times[i] = d
+			}
+			errs <- first
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	took := time.Since(started)
+	for range workers {
+		require.NoError(b.t, <-errs)
+	}
+	rate, need := float64(n)/took.Seconds(), float64(sc.hosts)/600
+	b.t.Logf("%d agents at once: %.1f runs a second; %d hosts every 10 minutes need %.1f", workers, rate, sc.hosts, need)
+	assert.Greater(b.t, rate, need, "agent runs a second")
+	return summarize(fmt.Sprintf("agent runs, %d at once (%.0f/s, needs %.1f/s)", workers, rate, need), targetAgentRun, times)
+}
+
+// busyHost makes one host's database port consumed by many peers, as its
+// agent would report them, then times its unchanged runs.
+func (b *bench) busyHost(sc scale, n int) result {
+	b.t.Helper()
+	fqdn := b.hosts[sc.hypervisors]
+	req := b.snapshots[fqdn]
+	req.Items = slices.Clone(req.Items)
+	for i, it := range req.Items {
+		if it.Type != "endpoint" || string(it.Observed["port"]) != "5432" {
+			continue
+		}
+		it.Relationships = slices.Clone(it.Relationships)
+		for p := range sc.peers {
+			it.Relationships = append(it.Relationships, ingest.Edge{Type: "consumed_by",
+				To: ingest.Ref{Address: sc.addr((sc.hypervisors + 1 + p) % sc.hosts)}})
+		}
+		req.Items[i] = it
+	}
+	times := make([]time.Duration, n)
+	for i := range n + 1 { // the first run writes the edges
+		code, out, d, err := b.call("POST", "/api/ingest/agent", b.secrets[fqdn], req)
+		require.NoError(b.t, err)
+		require.Equal(b.t, http.StatusOK, code, "%s: %s", fqdn, out)
+		var resp ingest.Response
+		require.NoError(b.t, json.Unmarshal(out, &resp))
+		require.Zero(b.t, resp.Counts.Failed, "%+v", resp.Errors)
+		require.Empty(b.t, resp.Unresolved)
+		if i == 0 {
+			b.t.Logf("a busy host's first run with %d peers: %s", sc.peers, ms(d))
+			continue
+		}
+		require.Equal(b.t, len(req.Items), resp.Counts.Unchanged, "an unchanged run writes nothing")
+		times[i-1] = d
+	}
+	return summarize(fmt.Sprintf("unchanged run, host with %d peers", sc.peers), 0, times)
 }
