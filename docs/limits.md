@@ -12,14 +12,25 @@ with 1,000 hosts, 400,000 package installs and 20,000 addresses. It then
 times the paths that must stay fast, and fails if a target is missed. It
 runs before every release ([releasing.md](releasing.md)).
 
-| Path | Target | Measured (1,000 hosts) |
-|---|---|---|
-| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 149 ms |
-| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 17 ms |
-| An agent run that changes nothing | < 5 s | 101 ms |
+| Path | Target | 1,000 hosts | 10,000 hosts |
+|---|---|---|---|
+| Ansible inventory (`GET /api/inventory`), p95 | < 5 s | 147 ms | 738 ms |
+| Impact at depth 10 (`GET /api/impact`), p95 | < 500 ms | 17 ms | 19 ms |
+| An agent run that changes nothing, p95 | < 5 s | 98 ms | 136 ms |
+| Agent runs a second, 8 at once | every host once per 10 minutes | 69 (needs 1.7) | 34 (needs 16.7) |
+| Impact by name, p95 | | 42 ms | 315 ms |
+| Edge drift of one CI, p95 | | 27 ms | 294 ms |
+| An agent run that changes nothing, for a host half the others connect to, p95 | | 2 s (500 peers) | 19 s (5,000 peers) |
 
-`scripts/bench.sh 5000` scales every count to 5,000 hosts (or any
-number), so you can try an estate's own size.
+Measured in December 2026 on a 12-thread laptop that ran the server, the
+database and the agents. `scripts/bench.sh 10000` scales every count to
+10,000 hosts (4 million package installs, 200,000 addresses; about 20
+minutes), or to any number, so you can try an estate's own size.
+
+10,000 hosts meet every target, but read that with care. The benchmark's
+hosts have one outbound connection each; real ones have more, and each
+makes a run slower (see busy hosts, below). Its database is new, without
+months of history, and doesn't wait for writes to reach the disk.
 
 A scalability review timed larger estates on a laptop, seeded with up to
 50,000 hosts. Use these figures to see how things grow, not as promises:
