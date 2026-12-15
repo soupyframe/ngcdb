@@ -553,6 +553,9 @@ func applyEdges(ctx context.Context, tx *store.Store, actor store.Actor, addrs *
 		edge     int
 		from, to string
 	}
+	if err := addrs.prefetch(ctx, tx, edges); err != nil {
+		return err
+	}
 	var targets, ins []target // edges from the item, and into it
 	want := map[string]bool{}
 	var near []string
@@ -600,61 +603,57 @@ func applyEdges(ctx context.Context, tx *store.Store, actor store.Actor, addrs *
 		}
 	}
 
-	existing, err := tx.ListRelationships(ctx, store.RelationshipFilter{FromCI: ciID, Kind: string(schema.Observed), Source: actor.Source})
+	existing, err := tx.SourceEdges(ctx, schema.Observed, actor.Source, ciID, "", nil)
 	if err != nil {
 		return err
 	}
-	var stale []store.Relationship
+	var stale []string
 	for _, r := range existing {
 		if !want[r.Type+"\x00"+r.ToCI] {
-			stale = append(stale, r)
+			stale = append(stale, r.ID)
 		}
 	}
-	for _, t := range slices.Compact(slices.Sorted(slices.Values(item.Incoming))) {
-		in, err := tx.ListRelationships(ctx, store.RelationshipFilter{ToCI: ciID, Type: t, Kind: string(schema.Observed), Source: actor.Source})
+	if len(item.Incoming) > 0 {
+		in, err := tx.SourceEdges(ctx, schema.Observed, actor.Source, "", ciID, item.Incoming)
 		if err != nil {
 			return err
 		}
 		for _, r := range in {
 			if !want["in\x00"+r.Type+"\x00"+r.FromCI] {
-				stale = append(stale, r)
+				stale = append(stale, r.ID)
 			}
 		}
 	}
-	for _, r := range stale {
-		if err := tx.DeleteRelationship(ctx, actor, r.ID); err != nil {
-			return err
-		}
-		resp.Counts.RelationshipsDeleted++
+	deleted, err := tx.DeleteRelationships(ctx, actor, stale)
+	if err != nil {
+		return err
 	}
+	resp.Counts.RelationshipsDeleted += deleted
 
 	// Edges into the item lock their from CI (an application other hosts'
 	// runs write to as well): write them in id order, so two runs can't
 	// each hold one the other waits for.
 	slices.SortStableFunc(ins, func(a, b target) int { return strings.Compare(a.from, b.from) })
-	for _, t := range append(targets, ins...) {
-		e := edges[t.edge]
-		var result string
-		err := tx.InTx(ctx, func(etx *store.Store) error {
-			var err error
-			_, result, err = etx.PutRelationship(ctx, actor, store.NewRelationship{
-				Type: e.Type, FromCI: t.from, ToCI: t.to, Kind: schema.Observed,
-				Attributes: e.Attributes, Confidence: e.Confidence,
-			}, false)
-			return err
-		})
-		if err != nil {
-			if !isItemError(err) {
-				return err
-			}
-			resp.Errors = append(resp.Errors, itemError(index, &t.edge, err))
-			continue
+	for _, list := range [][]target{targets, ins} {
+		puts := make([]store.NewRelationship, len(list))
+		for i, t := range list {
+			e := edges[t.edge]
+			puts[i] = store.NewRelationship{Type: e.Type, FromCI: t.from, ToCI: t.to, Kind: schema.Observed,
+				Attributes: e.Attributes, Confidence: e.Confidence}
 		}
-		switch result {
-		case store.Created:
-			resp.Counts.RelationshipsCreated++
-		case store.Updated:
-			resp.Counts.RelationshipsUpdated++
+		results, err := tx.PutRelationships(ctx, actor, puts)
+		if err != nil {
+			return err
+		}
+		for i, r := range results {
+			switch {
+			case r.Err != nil:
+				resp.Errors = append(resp.Errors, itemError(index, &list[i].edge, r.Err))
+			case r.Result == store.Created:
+				resp.Counts.RelationshipsCreated++
+			case r.Result == store.Updated:
+				resp.Counts.RelationshipsUpdated++
+			}
 		}
 	}
 	return nil
@@ -733,7 +732,7 @@ func resolveEdge(ctx context.Context, tx *store.Store, addrs *addressResolver, e
 	case e.To.Address != "" || len(e.To.Match) > 0:
 		return addrs.resolve(ctx, tx, e.Type, e.To)
 	}
-	ct, err := tx.GetCIType(ctx, e.To.Type)
+	ct, err := addrs.ciType(ctx, tx, e.To.Type)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", nil, schema.Problems{fmt.Sprintf("unknown CI type %q", e.To.Type)}
 	}
