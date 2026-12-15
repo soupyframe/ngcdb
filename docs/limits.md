@@ -67,14 +67,17 @@ Limits that hold today:
 
 ## Known limits of the model
 
-- **Edge drift can't tell which application made a connection.** The
-  agent reports a host's outbound connections without the process
-  behind them. Roll-ups therefore assume that every application on a
-  host depends on everything that host reaches, which gives false
-  positives on shared hosts. Dismissals (Not a dependency) remember the
-  answer. Planned: the agent tags connections with their process, and a
-  roll-up step matches it (`schema-packs/infra/relationships.yaml` says
-  the same).
+- **Edge drift can't always tell which application made a connection.**
+  The agent names the process behind each outbound connection, and
+  roll-ups give the connection to the applications on the host named like
+  it or listing it.
+  That leaves three gaps. Applications that share a process name on one host
+  (`java`, `python3`, `w3wp`) still all get the connection, if they list
+  it. A connection only the listening side reports, or whose process the
+  agent couldn't read, is taken to be from every application on the host,
+  and marked as a guess. And connections are read when the agent runs, every
+  10 minutes, so short ones are often missed, as are those of containers
+  with their own network. Dismissals (Not a dependency) remember the answer.
 - **No point-in-time view.** `change_log` records every change with a
   field-level diff, and a CI's History section and `GET /api/audit-log` show
   them. There is no "this CI as it was on a date" query yet. Once the

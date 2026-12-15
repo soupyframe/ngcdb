@@ -75,9 +75,11 @@ attribute_schema:
 # with the declared edges (GET /api/edge-drift). A host's connection is
 # seen from either side: its own agent's connects_to, or the listening
 # host's agent's consumed_by (read backwards: the host consumes the
-# endpoint). Applications and services are placed on hosts, so every
-# application on a host that connects is taken to depend on what it
-# reaches: the agent doesn't tell which application a connection is from.
+# endpoint). Its own agent also names the processes that connect, and
+# match gives the connection to the applications on the host known by one
+# of them (their name, processes or services). A connection nobody names a
+# process for is taken to be from every application on the host, and marked
+# as a guess.
 rollups:
   - name: host
     description: A host connects to a port another host listens on.
@@ -89,11 +91,13 @@ rollups:
     from_types: [application]
     to_types: [application]
     path: [deployed_on, connects_to|consumes, exposed_by]
+    match: {step: connects_to|consumes, attribute: processes, names: deployed_on}
   - name: service
     description: An application of one service reaches an application of another.
     from_types: [service]
     to_types: [service]
     path: [depends_on, deployed_on, connects_to|consumes, exposed_by, depended_on_by]
+    match: {step: connects_to|consumes, attribute: processes, names: deployed_on}
 # collect-azure reads its depends_on edges from the resources' own
 # configuration (a function app's storage account, a system topic's
 # source), so they count as declared: edge drift doesn't ask anyone to
@@ -133,8 +137,8 @@ impact:
   direction: to_from
   mode: full
 ---
-# Observed traffic carries no impact: the agent sees which host connects,
-# not which process, so a degraded host would pass impact on to every port
+# Observed traffic carries no impact: an edge is between a host and a port,
+# whichever process connects, so a degraded host would pass impact on to every port
 # it listens on and every host that talks to those, until most of the
 # estate is "degraded". Traffic feeds roll-ups and edge drift instead;
 # impact follows the depends_on edges declared from them.

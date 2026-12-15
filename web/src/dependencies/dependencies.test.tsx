@@ -89,6 +89,26 @@ describe('Dependencies', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Declared: shop depends on billing.');
   });
 
+  it('says what a pair was attributed by, or that it is a guess', async () => {
+    const drift: Drift = { relationships: [{ ...DRIFT.relationships[0],
+      undeclared: [{ ...pair(WEB, DB, ['application']), matched: ['shop-api'] }, { ...pair(SHOP, BILLING, ['service']), guessed: true }] }] };
+    const { host } = hostFor('', serve((path) => (path === '/edge-drift' ? drift : undefined)));
+    render(<Dependencies host={host} />);
+    expect(await screen.findByText(/^A guess: nothing reported/)).toBeTruthy();
+    expect(screen.getByText('service (a guess)')).toBeTruthy();
+    fireEvent.click(screen.getByText('application', { selector: 'td' }));
+    expect(await screen.findByText('shop-api')).toBeTruthy();
+  });
+
+  it('lists connections no component claims beside the unseen ones', async () => {
+    const drift: Drift = { relationships: [{ ...DRIFT.relationships[0], unseen: [],
+      unmatched: [{ from: APP01, to: PORT, attribute: 'processes', values: ['java'] }] }] };
+    const { host } = hostFor('view=unseen', serve((path) => (path === '/edge-drift' ? drift : undefined)));
+    render(<Dependencies host={host} />);
+    expect(await screen.findByText(/Connections no component claims/)).toBeTruthy();
+    expect(screen.getByText('java')).toBeTruthy();
+  });
+
   it('dismisses ticked pairs as not dependencies', async () => {
     const { host, api } = hostFor('', serve());
     render(<Dependencies host={host} />);

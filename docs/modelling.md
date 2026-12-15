@@ -376,13 +376,22 @@ edges from the app servers to the listener show the path; add
 fully on its own.
 
 **Observed traffic shows dependencies; it doesn't carry impact.** In the
-infra pack, `connects_to` and `consumed_by` have impact mode `none`. The
-agent sees which host made a connection, not which process, so if they
+infra pack, `connects_to` and `consumed_by` have impact mode `none`. They
+are edges between a host and a port, whichever process connects, so if they
 carried impact, a host that only polls or ships logs would become a hub:
 degraded by anything it talks to, then passing that on to every port it
 listens on and every host that talks to those. Instead, the traffic feeds
 roll-ups and edge drift (the UI's Undeclared dependencies), and impact
 follows the `depends_on` edges declared from them.
+
+**List the processes that connect, too.** A connection counts for the
+applications on the host known by the process that made it: named like it,
+or listing it in `processes` or `services`. An application `shop-web` whose
+worker `shop-api` opens the database connection needs `shop-api` in
+`processes`, or its dependency shows as unseen; the Undeclared dependencies
+page lists such connections under Declared, not seen. On Linux it is the
+process's short name, cut to 15 characters. Where no process was reported,
+every application on the host is proposed and marked as a guess.
 
 **A collector that reads a dependency from configuration declares it.**
 `collect-azure` reports `depends_on` edges Azure itself records (a function

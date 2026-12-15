@@ -227,3 +227,90 @@ func TestRollupsAndEdgeDrift(t *testing.T) {
 	c.ok(http.StatusUnprocessableEntity, http.MethodGet, "/api/edge-drift?rule=host", nil, nil)
 	c.ok(http.StatusUnprocessableEntity, http.MethodGet, "/api/rollups?ci=app01", nil, nil)
 }
+
+// TestRollupsFollowProcesses puts two applications on one host with the
+// infra pack: the connection counts only for the one whose processes list
+// what made it, though the listening side reports it without a process.
+func TestRollupsFollowProcesses(t *testing.T) {
+	ctx := context.Background()
+	st, _ := storetest.New(t)
+	_, err := st.EnsureBootstrapToken(ctx, token)
+	require.NoError(t, err)
+	admin := store.Actor{Name: "token:admin", Source: "api"}
+	agent := store.Actor{Name: "token:agent", Source: "agent"}
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	pack, err := schema.LoadPaths(filepath.Join(filepath.Dir(file), "..", "..", "schema-packs", "infra"))
+	require.NoError(t, err)
+	for _, ct := range pack.CITypes {
+		_, _, err := st.PutCIType(ctx, admin, ct, false)
+		require.NoError(t, err)
+	}
+	for _, rt := range pack.RelationshipTypes {
+		_, _, err := st.PutRelationshipType(ctx, admin, rt, false)
+		require.NoError(t, err)
+	}
+	srv := httptest.NewServer(api.New(st, nil))
+	t.Cleanup(srv.Close)
+	c := client{t, srv.URL}
+
+	ids := map[string]string{}
+	mk := func(typ, name string, intended map[string]any) {
+		var ci store.CI
+		c.ok(http.StatusCreated, http.MethodPost, "/api/cis", map[string]any{"type": typ, "name": name, "intended": intended}, &ci)
+		ids[name] = ci.ID
+	}
+	mk("application", "shop-web", map[string]any{"processes": []string{"shop-api"}})
+	mk("application", "reportd", nil)
+	mk("application", "postgres", nil)
+	mk("vm", "app01", nil)
+	mk("server", "db01", nil)
+	mk("endpoint", "db01:5432", nil)
+	rel := func(a store.Actor, typ, from, to string, kind schema.Kind, attrs string) {
+		n := store.NewRelationship{Type: typ, FromCI: ids[from], ToCI: ids[to], Kind: kind}
+		if attrs != "" {
+			n.Attributes = []byte(attrs)
+		}
+		_, _, err := st.PutRelationship(ctx, a, n, false)
+		require.NoError(t, err)
+	}
+	rel(admin, "deployed_on", "shop-web", "app01", schema.Intended, "")
+	rel(admin, "deployed_on", "reportd", "app01", schema.Intended, "")
+	rel(admin, "depends_on", "reportd", "postgres", schema.Intended, "")
+	rel(agent, "listens_on", "db01:5432", "db01", schema.Observed, "")
+	rel(agent, "exposed_by", "db01:5432", "postgres", schema.Observed, "")
+	rel(agent, "consumed_by", "db01:5432", "app01", schema.Observed, "")
+
+	drift := func() api.EdgeDriftSet {
+		var d api.EdgeDriftResult
+		c.ok(http.StatusOK, http.MethodGet, "/api/edge-drift", nil, &d)
+		require.Len(t, d.Relationships, 1)
+		return d.Relationships[0]
+	}
+	d := drift()
+	require.Len(t, d.Undeclared, 1)
+	assert.Equal(t, "shop-web", d.Undeclared[0].From.Name)
+	assert.True(t, d.Undeclared[0].Guessed, "only the listening side saw it")
+	assert.Empty(t, d.Unseen, "a guess still confirms a declaration")
+
+	rel(agent, "connects_to", "app01", "db01:5432", schema.Observed, `{"processes": ["shop-api"]}`)
+	d = drift()
+	require.Len(t, d.Undeclared, 1)
+	assert.Equal(t, "shop-web", d.Undeclared[0].From.Name)
+	assert.Equal(t, []string{"shop-api"}, d.Undeclared[0].Matched)
+	assert.False(t, d.Undeclared[0].Guessed)
+	require.Len(t, d.Unseen, 1, "shop-web's connection doesn't confirm reportd's")
+	assert.Equal(t, "reportd", d.Unseen[0].From.Name)
+	assert.Empty(t, d.Unmatched)
+
+	rel(agent, "connects_to", "app01", "db01:5432", schema.Observed, `{"processes": ["java"]}`)
+	d = drift()
+	assert.Empty(t, d.Undeclared)
+	require.Len(t, d.Unmatched, 1)
+	assert.Equal(t, "app01", d.Unmatched[0].From.Name)
+	assert.Equal(t, "db01:5432", d.Unmatched[0].To.Name)
+	assert.Equal(t, []string{"java"}, d.Unmatched[0].Values)
+	var one api.EdgeDriftResult
+	c.ok(http.StatusOK, http.MethodGet, "/api/cis/"+ids["shop-web"]+"/edge-drift", nil, &one)
+	assert.Empty(t, one.Relationships[0].Unmatched, "only edges touching the CI asked about")
+}

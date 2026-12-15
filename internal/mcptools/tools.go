@@ -258,7 +258,7 @@ func NewServer(c *Client, opts Options) *mcp.Server {
 			return c.get(ctx, "/api/v1/ip-addresses", url.Values(q))
 		})
 
-	add(s, "edge_drift", "Dependencies seen vs declared: undeclared pairs (observed traffic implies a dependency, e.g. a host connecting to another's endpoint, but no intended edge declares it; those a person dismissed as not a dependency are listed apart as dismissed) and unseen intended edges nothing confirms. Optionally for one relationship type or one CI.",
+	add(s, "edge_drift", "Dependencies seen vs declared: undeclared pairs (observed traffic implies a dependency, e.g. a host connecting to another's endpoint, but no intended edge declares it; those a person dismissed as not a dependency are listed apart as dismissed) and unseen intended edges nothing confirms. A pair's matched names the processes it was attributed by; guessed means no process was reported, so every application on the host was taken. unmatched lists connections whose process no application on the host claims. Optionally for one relationship type or one CI.",
 		func(ctx context.Context, in rollupIn) (any, error) {
 			q := params{}
 			q.str("relationship", in.Relationship)

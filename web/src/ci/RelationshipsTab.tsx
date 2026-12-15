@@ -181,7 +181,7 @@ export function RelationshipsTab({ host, data, relTypeByName, edgeDrift, reload 
                 <a href={'#/cis/' + p.from.id}>{p.from.name}</a>
                 <span className="mono r-sub">{p.rel}</span>
                 <a href={'#/cis/' + p.to.id}>{p.to.name}</a>
-                <span className="r-sub">{p.to.type}</span>
+                <span className="r-sub">{p.to.type}{p.guessed ? ' · a guess' : ''}</span>
                 <button type="button" className="btn btn-small" onClick={() => declare(p.rel, p.from.id, p.to.id)}>Declare</button>
               </li>
             ))}

@@ -38,6 +38,13 @@ the upgrade notes and the record.
   the connection pool is and how to change both.
 - Two items in one ingest request that match the same CI no longer take
   turns writing it: the second fails.
+- Undeclared dependencies follow the process that connects. A host's
+  connection now counts only for the applications on it named like that
+  process or listing it in `processes` or `services`, not for every
+  application there. Where no process was reported every one is still
+  proposed, marked as a guess. A declared dependency can show as not seen
+  until its application lists the process; the page lists the connections
+  no component claims. Roll-up rules gain `match` (docs/schema-keywords.md).
 - A release benchmark (`scripts/bench.sh`): 1,000 hosts, 400,000 package
   installs and 20,000 addresses seeded through the API, with targets for
   the inventory, impact and an unchanged agent run.
@@ -46,6 +53,8 @@ the upgrade notes and the record.
   how to check them.
 - Dependencies: Go and web minor updates; klauspost/compress 1.20.2 (used
   by the integration tests only).
+
+Upgrade: apply the schema pack.
 
 ## 0.2.0 (2026-12-13)
 

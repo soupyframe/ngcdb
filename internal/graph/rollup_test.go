@@ -162,3 +162,100 @@ func TestRollupSkipsSelfAndKeepsBothAlternatives(t *testing.T) {
 	r := got[[2]string{"rep01", "db01"}]
 	assert.Equal(t, Hop{"rep01", "consumes", "db01:5432"}, r.Path[0])
 }
+
+// matchTarget is depTarget with the infra pack's match: the process an edge
+// names picks the application on the host.
+func matchTarget() Target {
+	t := depTarget
+	t.Rules = append([]Rule{}, depTarget.Rules...)
+	t.Rules[1].Match = &Match{Step: 1, Attribute: "processes", Names: 0}
+	t.Rules[2].Match = &Match{Step: 2, Attribute: "processes", Names: 1}
+	t.Known = map[string][]string{"shop-web": {"shop-web", "shop-api"}, "report-app": {"report-app", "reportd"}, "billing-db": {"billing-db"}}
+	return t
+}
+
+func by(e TypedEdge, processes ...string) TypedEdge {
+	e.Values = map[string][]string{"processes": processes}
+	return e
+}
+
+// sharedHost places report-app beside shop-web on app01; db01's side
+// reports the connection too, naming no process.
+func sharedHost(connects TypedEdge) []TypedEdge {
+	return []TypedEdge{
+		te("deployed_on", "report-app", "app01", "intended"),
+		te("deployed_on", "shop-web", "app01", "intended"),
+		te("deployed_on", "billing-db", "db01", "intended"),
+		// One service with both applications: the match must still find
+		// shop-web, whichever comes first.
+		te("depends_on", "shop", "report-app", "intended"),
+		te("depends_on", "shop", "shop-web", "intended"),
+		te("depends_on", "reports", "report-app", "intended"),
+		te("depends_on", "billing", "billing-db", "intended"),
+		te("listens_on", "db01:5432", "db01", "observed"),
+		te("exposed_by", "db01:5432", "billing-db", "observed"),
+		te("consumed_by", "db01:5432", "app01", "observed"),
+		connects,
+	}
+}
+
+func TestRollupMatchesProcess(t *testing.T) {
+	edges := append(sharedHost(by(te("connects_to", "app01", "db01:5432", "observed"), "Shop-API", "cron")),
+		te("depends_on", "report-app", "billing-db", "intended"))
+	res := Rollup(edges, matchTarget())
+	got := rolledPairs(res)
+	require.Len(t, got, 3, "%+v", res.Rolled)
+	assert.Contains(t, got, [2]string{"app01", "db01"}, "the host rule has no match")
+
+	app := got[[2]string{"shop-web", "billing-db"}]
+	assert.Equal(t, []string{"Shop-API"}, app.Matched, "ignoring case, and only what names it")
+	assert.False(t, app.Guessed)
+	assert.Equal(t, "connects_to", app.Path[1].Relationship, "the edge that names the process")
+
+	svc := got[[2]string{"shop", "billing"}]
+	assert.Equal(t, []string{"Shop-API"}, svc.Matched)
+	assert.Equal(t, "shop-web", svc.Path[0].To)
+
+	require.Len(t, res.Unseen, 1, "another application's traffic doesn't confirm it")
+	assert.Equal(t, "report-app", res.Unseen[0].From)
+	assert.Empty(t, res.Unmatched, "an application claimed the edge")
+}
+
+func TestRollupGuessesWithoutProcess(t *testing.T) {
+	res := Rollup(sharedHost(te("connects_to", "app01", "db01:5432", "observed")), matchTarget())
+	got := rolledPairs(res)
+	for _, p := range [][2]string{{"shop-web", "billing-db"}, {"report-app", "billing-db"}, {"shop", "billing"}, {"reports", "billing"}} {
+		require.Contains(t, got, p)
+		assert.True(t, got[p].Guessed, "%v", p)
+		assert.Empty(t, got[p].Matched)
+	}
+	assert.False(t, got[[2]string{"app01", "db01"}].Guessed)
+	assert.Empty(t, res.Unmatched)
+}
+
+// A named connection beats a guess through another host, whichever is
+// walked first.
+func TestRollupPrefersNamedOverGuess(t *testing.T) {
+	ciTypes["app00"] = "vm"
+	t.Cleanup(func() { delete(ciTypes, "app00") })
+	edges := append(sharedHost(by(te("connects_to", "app01", "db01:5432", "observed"), "shop-api")),
+		te("deployed_on", "shop-web", "app00", "intended"),
+		te("connects_to", "app00", "db01:5432", "observed"))
+	got := rolledPairs(Rollup(edges, matchTarget()))
+	for _, p := range [][2]string{{"shop-web", "billing-db"}, {"shop", "billing"}} {
+		assert.False(t, got[p].Guessed, "%v", p)
+		assert.Equal(t, []string{"shop-api"}, got[p].Matched)
+	}
+}
+
+func TestRollupUnmatched(t *testing.T) {
+	ciTypes["db01:22"] = "endpoint"
+	t.Cleanup(func() { delete(ciTypes, "db01:22") })
+	edges := append(sharedHost(by(te("connects_to", "app01", "db01:5432", "observed"), "java")),
+		// Leads to no application: nothing to attribute.
+		te("listens_on", "db01:22", "db01", "observed"),
+		by(te("connects_to", "app01", "db01:22", "observed"), "ssh"))
+	res := Rollup(edges, matchTarget())
+	require.Len(t, res.Rolled, 1, "only the hosts: %+v", res.Rolled)
+	assert.Equal(t, []Unmatched{{From: "app01", To: "db01:5432", Attribute: "processes", Values: []string{"java"}}}, res.Unmatched)
+}

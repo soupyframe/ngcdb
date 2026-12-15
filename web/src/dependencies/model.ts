@@ -19,8 +19,15 @@ export interface Pair {
   rules: string[];
   // the sources reporting the edge itself (rule "observed")
   sources?: string[];
+  // what named the CI the rule attributed the traffic to (a process)
+  matched?: string[];
+  // nothing reported names it, so the rule took every candidate
+  guessed?: boolean;
   path: Hop[];
 }
+
+// An observed edge whose values name no CI it could be attributed to.
+export interface Unmatched { from: CILink; to: CILink; attribute: string; values: string[] }
 
 // OBSERVED is the rule name of an edge a collector reports directly.
 export const OBSERVED = 'observed';
@@ -40,6 +47,7 @@ export interface DriftSet {
   undeclared: Pair[];
   dismissed?: DismissedPair[]; // absent from a server older than the queue
   unseen: { from: CILink; to: CILink }[];
+  unmatched?: Unmatched[]; // absent from an older server
   warnings: string[];
 }
 
@@ -89,6 +97,13 @@ export function unseenRows(d: Drift | null): UnseenRow[] {
   return (d?.relationships || []).flatMap((s) => s.unseen.map((u) => ({
     ...u, relationship: s.relationship, key: dependencyKey(s.relationship, u.from.id, u.to.id),
   }))).sort((a, b) => byRank({ ...a, rules: [] }, { ...b, rules: [] }));
+}
+
+// unmatchedRows lists each unmatched edge once, whatever rules read it.
+export function unmatchedRows(d: Drift | null): Unmatched[] {
+  const byEdge = new Map<string, Unmatched>();
+  for (const s of d?.relationships || []) for (const u of s.unmatched || []) byEdge.set(u.from.id + '/' + u.to.id, u);
+  return [...byEdge.values()].sort((a, b) => a.from.name.localeCompare(b.from.name) || a.to.name.localeCompare(b.to.name));
 }
 
 // undeclaredCount is the menu's count.
