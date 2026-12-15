@@ -4,8 +4,11 @@ package store
 
 import (
 	"context"
+	"maps"
 	"net/netip"
 	"slices"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // AddressUsers returns, for each address, the CIs (not retired) that use
@@ -66,36 +69,46 @@ func (s *Store) AddressUsers(ctx context.Context, addrs []netip.Addr) (map[netip
 	return users, rows.Err()
 }
 
-// LinkedFrom returns the CIs of ciType (not retired) that have a
-// relationship of relType, of either kind, to any of toIDs, with their
+// LinkedFrom returns, for each of toIDs, the CIs of ciType (not retired)
+// that have a relationship of relType, of either kind, to it, with their
 // attributes, by name.
-func (s *Store) LinkedFrom(ctx context.Context, ciType, relType string, toIDs []string) ([]CI, error) {
+func (s *Store) LinkedFrom(ctx context.Context, ciType, relType string, toIDs []string) (map[string][]CI, error) {
+	out := map[string][]CI{}
 	if len(toIDs) == 0 {
-		return []CI{}, nil
+		return out, nil
 	}
 	rows, err := s.db.Query(ctx,
-		`SELECT `+ciCols+` FROM ci
-		  WHERE type = $1 AND status <> 'retired'
-		    AND EXISTS (SELECT 1 FROM relationship r
-		                 WHERE r.from_ci = ci.id AND r.type = $2 AND r.to_ci = ANY ($3::uuid[]))
-		  ORDER BY name, id`, ciType, relType, toIDs)
+		`SELECT DISTINCT r.to_ci::text, r.from_ci::text FROM relationship r
+		  WHERE r.type = $1 AND r.to_ci = ANY ($2::uuid[])`, relType, distinct(toIDs))
 	if err != nil {
 		return nil, err
 	}
-	cis := []CI{}
-	for rows.Next() {
-		c, err := scanCIRow(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		cis = append(cis, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	links := map[string][]string{} // from → to
+	var to, from string
+	if _, err := pgx.ForEachRow(rows, []any{&to, &from}, func() error {
+		links[from] = append(links[from], to)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	return cis, s.loadAttributes(ctx, cis)
+	if rows, err = s.db.Query(ctx,
+		`SELECT `+ciCols+` FROM ci WHERE id = ANY ($1::uuid[]) AND type = $2 AND status <> 'retired'
+		  ORDER BY name, id`, slices.Collect(maps.Keys(links)), ciType); err != nil {
+		return nil, err
+	}
+	cis, err := collect(rows, scanCIRow)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadAttributes(ctx, cis); err != nil {
+		return nil, err
+	}
+	for _, c := range cis {
+		for _, to := range links[c.ID] {
+			out[to] = append(out[to], c)
+		}
+	}
+	return out, nil
 }
 
 // CIsNamed returns the non-retired CIs of ciType known as name, ignoring

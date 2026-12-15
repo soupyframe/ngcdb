@@ -158,15 +158,8 @@ func (s *Store) PutRelationship(ctx context.Context, a Actor, in NewRelationship
 		if !okFrom || !okTo {
 			return schema.Problems{fmt.Sprintf("from_ci %s and to_ci %s must both exist", in.FromCI, in.ToCI)}
 		}
-		var problems schema.Problems
-		if len(rt.FromTypes) > 0 && !slices.Contains(rt.FromTypes, from.Type) {
-			problems = append(problems, fmt.Sprintf("%s: from CI type %q not in %v", rt.Name, from.Type, rt.FromTypes))
-		}
-		if len(rt.ToTypes) > 0 && !slices.Contains(rt.ToTypes, to.Type) {
-			problems = append(problems, fmt.Sprintf("%s: to CI type %q not in %v", rt.Name, to.Type, rt.ToTypes))
-		}
-		if len(problems) > 0 {
-			return problems
+		if err := checkEnds(rt, from, to); err != nil {
+			return err
 		}
 		if err := tx.checkCardinality(ctx, rt, in); err != nil {
 			return err
@@ -187,14 +180,7 @@ func (s *Store) PutRelationship(ctx context.Context, a Actor, in NewRelationship
 				return mapPgError(err)
 			}
 			result = Created
-			return tx.logChange(ctx, a, EntityRelationship, out.ID, OpCreate, ciIDs, []FieldDiff{
-				{Field: "type", New: jsonValue(out.Type)},
-				{Field: "from_ci", New: jsonValue(out.FromCI)},
-				{Field: "to_ci", New: jsonValue(out.ToCI)},
-				{Field: "kind", New: jsonValue(out.Kind)},
-				{Field: "source", New: jsonValue(out.Source)},
-				{Field: "attributes", New: out.Attributes},
-			})
+			return tx.logChange(ctx, a, EntityRelationship, out.ID, OpCreate, ciIDs, createdDiff(out))
 		case err != nil:
 			return err
 		case createOnly:
@@ -219,6 +205,45 @@ func (s *Store) PutRelationship(ctx context.Context, a Actor, in NewRelationship
 		return tx.logChange(ctx, a, EntityRelationship, out.ID, OpUpdate, ciIDs, diff)
 	})
 	return out, result, err
+}
+
+// checkEnds checks the relationship type's allowed end types.
+func checkEnds(rt schema.RelationshipType, from, to CI) error {
+	var problems schema.Problems
+	if len(rt.FromTypes) > 0 && !slices.Contains(rt.FromTypes, from.Type) {
+		problems = append(problems, fmt.Sprintf("%s: from CI type %q not in %v", rt.Name, from.Type, rt.FromTypes))
+	}
+	if len(rt.ToTypes) > 0 && !slices.Contains(rt.ToTypes, to.Type) {
+		problems = append(problems, fmt.Sprintf("%s: to CI type %q not in %v", rt.Name, to.Type, rt.ToTypes))
+	}
+	if len(problems) > 0 {
+		return problems
+	}
+	return nil
+}
+
+// createdDiff and deletedDiff are the change_log diffs of a new and a
+// removed edge.
+func createdDiff(r Relationship) []FieldDiff {
+	return []FieldDiff{
+		{Field: "type", New: jsonValue(r.Type)},
+		{Field: "from_ci", New: jsonValue(r.FromCI)},
+		{Field: "to_ci", New: jsonValue(r.ToCI)},
+		{Field: "kind", New: jsonValue(r.Kind)},
+		{Field: "source", New: jsonValue(r.Source)},
+		{Field: "attributes", New: r.Attributes},
+	}
+}
+
+func deletedDiff(r Relationship) []FieldDiff {
+	return []FieldDiff{
+		{Field: "type", Old: jsonValue(r.Type)},
+		{Field: "from_ci", Old: jsonValue(r.FromCI)},
+		{Field: "to_ci", Old: jsonValue(r.ToCI)},
+		{Field: "kind", Old: jsonValue(r.Kind)},
+		{Field: "source", Old: jsonValue(r.Source)},
+		{Field: "attributes", Old: r.Attributes},
+	}
 }
 
 // ciRows loads the CIs with the given IDs, keyed by ID as stored (lower
@@ -287,14 +312,7 @@ func (s *Store) DeleteRelationship(ctx context.Context, a Actor, id string) erro
 		if err != nil {
 			return err
 		}
-		return tx.logChange(ctx, a, EntityRelationship, r.ID, OpDelete, []string{r.FromCI, r.ToCI}, []FieldDiff{
-			{Field: "type", Old: jsonValue(r.Type)},
-			{Field: "from_ci", Old: jsonValue(r.FromCI)},
-			{Field: "to_ci", Old: jsonValue(r.ToCI)},
-			{Field: "kind", Old: jsonValue(r.Kind)},
-			{Field: "source", Old: jsonValue(r.Source)},
-			{Field: "attributes", Old: r.Attributes},
-		})
+		return tx.logChange(ctx, a, EntityRelationship, r.ID, OpDelete, []string{r.FromCI, r.ToCI}, deletedDiff(r))
 	})
 }
 
