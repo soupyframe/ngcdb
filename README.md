@@ -1,23 +1,46 @@
 # ngcdb
 
-ngcdb (Next Gen Configuration Database) is an API-first CMDB where
-**the schema is data**: new CI types and fields arrive as YAML / JSON Schema
-at runtime, with no code change or redeploy. Every attribute and
-relationship records whether it is **intended** (declared) or **observed**
-(discovered) and where it came from, so drift is built in.
+ngcdb (Next Gen Configuration Database) is an open source CMDB that records,
+for every attribute and relationship, whether people **declared** it or a
+collector **observed** it, and which source said so. Drift, trust between
+sources and the audit trail come from that, not from add-ons.
 
 <p align="center">
   <img src="docs/images/ui-tour.gif" alt="A tour of the web UI: a VM's page with drift and a known error, the What if impact graph as one and then both hypervisors fail, a prefix's address map, compliance policies and the audit log" width="900">
 </p>
 
-Status: the core, discovery from Proxmox VE, Azure, a host agent and Ansible,
-the Ansible inventory, IPAM, package inventory and a web UI work. It is built
-for an estate of about 1,000 hosts; [docs/limits.md](docs/limits.md) says what
-has been measured, where it slows down, what it doesn't do yet and what is out
-of scope. [CONTRIBUTING.md](CONTRIBUTING.md) holds the
-contributor conventions and [docs/](docs/) the design as built. Deciding whether something should be a CI type, an
-attribute, a relationship, a role, a tag or a config context? Follow the
-[modelling guide](docs/modelling.md).
+## What's different
+
+- **Intended and observed values, side by side.** A VM declared with 4 vCPUs
+  and observed with 2 shows as drift. Each field sets how it is compared (as
+  a set, as a version, "covers at least") and which source to trust first.
+- **Drift on dependencies too.** Connections seen on hosts roll up to
+  application and service dependencies, and are compared with the declared
+  ones. If the web shop talks to a database nobody declared, it is listed
+  with the evidence, to declare or dismiss.
+- **Impact that understands redundancy.** When one hypervisor of a pair
+  fails, an application with a VM on each is degraded; when both fail, it is
+  down. Ask "what if" in the web UI, or have a monitoring system ask when an
+  alert opens: there is a [Zabbix example](examples/zabbix), and the answer's
+  [contract and Go types](impact/README.md) are Apache-2.0.
+- **One narrow token per host.** A host's agent can send only its own
+  snapshot, so a compromised `app01` can't rewrite what `db01` reported.
+
+## Does it fit?
+
+**Fits:** an estate of up to about 1,000 hosts, on-premises or in Azure, where
+you want to know what depends on what, what has drifted, and what an alert
+affects.
+
+**Doesn't fit yet:** much larger estates, or ones that need a ready-made
+VMware, AWS, GCP, Kubernetes or network device collector. The
+[ingest contract](ingest/README.md) is open, so you can write your own.
+
+**Won't fit:** ngcdb is not a monitoring system (no polling, up/down state or
+alerts), a DCIM (no racks, cables or interfaces) or an ITSM workflow.
+
+[docs/limits.md](docs/limits.md) has the measurements, where it slows down and
+the known gaps.
 
 ## How it works
 
@@ -57,31 +80,42 @@ The screenshots use example data (`example.local`, RFC 5737 addresses).
 
 </details>
 
+## How it compares
+
+| Tool | Choose it for | Choose ngcdb for |
+|---|---|---|
+| **[NetBox](https://github.com/netbox-community/netbox), [Nautobot](https://github.com/nautobot/nautobot)** | Documenting a network: racks, cables, interfaces and circuits, with a large plugin ecosystem. | Knowing what runs on that infrastructure: applications, services, what they depend on, and what a failure takes down. |
+| **[Infrahub](https://github.com/opsmill/infrahub)** | Designing infrastructure as data: changes made on branches, reviewed, merged and turned into configuration. | Comparing the design with what is running: collectors' values sit next to the declared ones, and differences show as drift. |
+| **[iTop](https://github.com/Combodo/iTop)** | An ITSM suite: tickets, change workflow, SLAs and a service catalogue around a CMDB. | Real dependencies between applications. In iTop's standard data model a VM can depend on a hypervisor, but a web application can't depend on a database or on another application; you can only group them under one application solution. In ngcdb that is one `depends_on` relationship, declared by a person or suggested from observed connections. |
+| **ServiceNow** | Discovery, service mapping and ITSM on one commercial platform, for very large estates. | A small open source server you host yourself, with nothing but PostgreSQL behind it and a schema kept as YAML in Git. |
+
+Last checked in December 2026. Something wrong or out of date? Please open an
+issue.
+
 ## What's in it
 
 | Part | What it does |
 |---|---|
-| **Server** (`cmd/ngcdb`) | REST API on PostgreSQL: CI types and relationship types as JSON Schema, CIs with intended and observed values from several sources, drift, an append-only change log (the audit log), bearer tokens and optional sign-in through Microsoft Entra ID or another OpenID Connect provider (roles reader, editor, admin). Runs its migrations at start. Reports on itself at `/metrics` (Prometheus text) and, when configured, over OpenTelemetry (OTLP/gRPC, for example to a Zabbix 8 proxy's APM). Tokens are managed in the web UI (Tokens, with an `admin` token) or with `ngcdb token create\|list\|revoke`: `read` and `write` for people and collectors, and narrow `ingest` tokens for hosts, issued one per host by an `enrol` token. |
-| **Ingest** (`POST /api/ingest/{source}`) | How collectors report what they see: identity rules match items to CIs, snapshots mark unreported CIs stale, every run is recorded. An edge can name its target by IP address and port (the endpoint listening there); one that finds nothing is listed on the run as an unknown dependency. The wire contract is the public Go package [`ingest`](ingest/README.md) and a JSON Schema. |
-| **Proxmox VE collector** ([`cmd/collect-proxmox`](cmd/collect-proxmox/README.md)) | Nodes, VMs, `vm runs_on server`, and backups (through Proxmox Backup Server storages). |
-| **Azure collector** ([`cmd/collect-azure`](cmd/collect-azure/README.md)) | VMs, App Service, AKS, storage, SQL and Cosmos DB, Logic Apps, API Management, Service Bus and Event Grid, with the dependencies their configuration names, read with a Reader service principal; optionally the tenant's app registrations and their credentials' expiry. VNets and subnets go to IPAM as read-only prefixes. |
-| **Host agent** ([`cmd/ngcdb-agent`](cmd/ngcdb-agent/README.md)) | Runs on every host: its identity, facts, installed packages, listening ports and outbound connections every 10 minutes, with a per-host token from enrolment that can write nothing else. Linux and Windows; **Add a host** in the web UI gives the install commands. |
-| **CLI** (`cmd/ngcdbctl`) | Applies YAML from Git: `schema` and `context` with `apply`, `diff` and `export`; `policy` and `ipam` import and export compliance policies, VLANs, prefixes and ranges (ngcdb holds them) and `policy report` prints failing CIs; `ingest` turns a JSON or YAML file into an ingest run, so a script can be a collector; `enrol` trades an enrolment token for a host's token. |
-| **MCP server** ([`cmd/ngcdb-mcp`](cmd/ngcdb-mcp/README.md)) | Gives an assistant (Claude Code, Claude Desktop, any MCP client) tools over the API: types, CI search, counts and detail, impact by name or address, paths, the changes near a CI, compliance, packages, IPAM, edge drift and the audit log; with a `write` token also creating and updating CIs and relating them (intended values, source `mcp`). Served by the server at `/mcp` (streamable HTTP), or over stdio with this binary. |
-| **Ansible collection** ([`ngcdb.cmdb`](ansible/README.md)) | An inventory plugin (groups and hostvars from CIs and config contexts, no `host_vars`), lookups for CIs and installed packages, a `facts` role that reports host facts and packages, and an `agent` role that installs the host agent. |
-| **Config contexts** | Ansible variables scoped by environment, site, role, any attribute, tag or one CI, merged with per-value provenance. |
-| **IPAM** | VLANs, prefixes and address records, with addresses in CI attributes counted as used, next-free allocation and `GET /api/resolve?ip=`. |
-| **Packages** | Each host's installed packages, searchable by name and rpm/dpkg version range. |
-| **Compliance** | Policies as data (selector and require filters over attributes), evaluated on request. |
-| **Impact and dependencies** | What a failure or change affects, following each relationship type's impact rule (full, degraded, or redundant: a cluster or an application on several hosts is down only when every member is), with a per-edge override for a single point of failure; shortest paths; the recent changes around a CI, for an alert; observed connections rolled up to host, application and service dependencies and compared with the declared ones (edge drift). |
-| **Web UI** ([`ui/`](ui/README.md)) | Served at `/`: an explorer over everything above, with editing for CIs, relationships, config contexts, compliance policies and IPAM (VLANs, prefixes, address records), token management, adding hosts and an audit log of every change. |
+| **Server** (`cmd/ngcdb`, [deploying](docs/deploy.md)) | The REST API and web UI on PostgreSQL, with an append-only change log, scoped tokens and OpenID Connect sign-in. |
+| **Web UI** ([`ui/`](ui/README.md)) | Explore and edit everything below, see impact as a graph, and read the audit log. |
+| **Ingest** ([`ingest`](ingest/README.md)) | The open contract collectors use to report what they see. |
+| **Host agent** ([`cmd/ngcdb-agent`](cmd/ngcdb-agent/README.md)) | Reports a Linux or Windows host's facts, packages, services, ports and connections. |
+| **Proxmox VE collector** ([`cmd/collect-proxmox`](cmd/collect-proxmox/README.md)) | Nodes, VMs, where they run, and their backups. |
+| **Azure collector** ([`cmd/collect-azure`](cmd/collect-azure/README.md)) | VMs and platform services, the dependencies their configuration names, and subnets. |
+| **Ansible collection** ([`ngcdb.cmdb`](ansible/README.md)) | Inventory without `host_vars`, lookups, and roles that report facts and install the agent. |
+| **Config contexts** | Ansible variables scoped by environment, site, role, attribute, tag or CI, merged with provenance. |
+| **Impact and dependencies** ([`impact`](impact/README.md)) | What a failure affects, shortest paths, recent changes near a CI, and undeclared dependencies. |
+| **IPAM** ([examples](examples/ipam)) | VLANs, prefixes, ranges and addresses, next-free allocation, and a network sweep. |
+| **Packages** | What is installed on each host, searchable by version range. |
+| **Compliance** ([examples](examples/policies)) | Policies as data, with the CIs that fail and why. |
+| **CLI** (`cmd/ngcdbctl`) | Applies, diffs and exports YAML, and sends ingest runs from a file. |
+| **MCP server** ([`cmd/ngcdb-mcp`](cmd/ngcdb-mcp/README.md)) | Lets an AI assistant query ngcdb and, with a write token, add and relate CIs. |
 
-ngcdb is not a monitoring system (no polling, up/down state or alerts), a
-DCIM (no racks, cables or interfaces) or an ITSM workflow; see
-[docs/limits.md](docs/limits.md#out-of-scope).
-
-CI types change through reviewed YAML ([`schema-packs/infra`](schema-packs/infra)
-is a starter pack), never through the UI.
+**The schema is data.** New CI types and fields are YAML / JSON Schema,
+reviewed in Git and applied at runtime, with no code change or redeploy.
+[`schema-packs/infra`](schema-packs/infra) is a starter pack, and the
+[modelling guide](docs/modelling.md) helps decide whether something should be
+a CI type, an attribute, a relationship or a tag.
 
 ## Quick start
 
