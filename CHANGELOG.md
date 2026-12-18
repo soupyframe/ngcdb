@@ -27,6 +27,13 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+## 1.0.0 (2026-12-18)
+
+The first stable release: from here the API (`/api/v1`), the ingest and
+impact contracts, the `x-ngcdb-*` schema keywords, the command-line flags
+and the settings only grow until 2.0 (see the top of this file). It is
+1.0.0-rc.2 with nothing changed but this file.
+
 - **Migration 29** adds a table of the addresses in CIs' attributes, filled
   from the values already stored. Agent runs, address lookups and prefix
   usage read it instead of going through every CI.
