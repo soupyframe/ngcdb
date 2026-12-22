@@ -2,8 +2,7 @@
 #
 # A physical server's out-of-band management controller: Dell iDRAC, HPE
 # iLO, Lenovo XClarity Controller or a plain IPMI BMC. One vendor-neutral
-# type, the product an attribute
-# (docs/requirements/server-management-controllers.md). It has its own MAC,
+# type, the product an attribute. It has its own MAC,
 # address, firmware and licence, and fails on its own, so it is a CI that
 # manages its server (no impact either way) rather than an attribute of it.
 #
