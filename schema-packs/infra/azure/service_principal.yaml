@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # A Microsoft Entra ID service principal: one of the organisation's own app
-# registrations (docs/requirements/azure-service-principals.md). It is a CI
+# registrations (cmd/collect-azure/README.md). It is a CI
 # because what signs in with it breaks when its credential expires or it
 # is deleted: applications, sites, VMs and clusters depends_on it, and
 # impact follows. Like a certificate, its expiry is a compliance policy

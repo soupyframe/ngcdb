@@ -231,8 +231,7 @@ as `service_principal` CIs identified by `azure_app_id`, in **one snapshot
 per tenant**, scope `{"tenant": "<id>"}`. Each has `azure_object_id`,
 `azure_application_object_id`, `azure_tenant_id`, `sp_type`,
 `account_enabled`, `owners` (user principal names, else display names),
-`credentials` and `credential_expires_at`
-(`docs/requirements/azure-service-principals.md`).
+`credentials` and `credential_expires_at`.
 
 - **Never a credential's value.** `credentials` lists each client secret
   and certificate by `kind`, `key_id`, `display_name`, `start_date` and

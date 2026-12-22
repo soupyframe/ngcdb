@@ -17,8 +17,7 @@ import (
 )
 
 // Microsoft Graph (-entra): the tenant's own app registrations and their
-// service principals, one snapshot per tenant
-// (docs/requirements/azure-service-principals.md). It needs the
+// service principals, one snapshot per tenant (README.md). It needs the
 // application permission Application.Read.All; Resource Graph doesn't
 // cover Entra ID.
 

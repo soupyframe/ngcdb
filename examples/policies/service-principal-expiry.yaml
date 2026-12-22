@@ -2,8 +2,7 @@
 #
 # Microsoft Entra ID service principals (the infra pack's service_principal
 # type, from collect-azure -entra). Like a certificate, an expiring secret
-# or certificate is a policy, not code
-# (docs/requirements/azure-service-principals.md, R3).
+# or certificate is a policy, not code.
 #
 # Expiry: credential_expires_at is when the soonest credential still valid
 # runs out (the latest one if all have), so an old secret left behind
