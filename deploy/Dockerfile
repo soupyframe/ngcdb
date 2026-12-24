@@ -5,7 +5,7 @@
 # The Go build runs on the build machine's platform and cross-compiles for
 # the target, so a multi-arch image (linux/amd64, linux/arm64) needs no
 # emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG VERSION=dev
