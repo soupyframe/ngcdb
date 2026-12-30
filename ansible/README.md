@@ -68,6 +68,11 @@ The plugin reads `GET /api/inventory`.
 
 - **Hosts:** the CIs of every type whose schema sets `x-ngcdb-inventory: true` (in the infra
   schema pack: `vm` and `server`), with status `active` by default. The host name is the CI name.
+  When several of them share a name, only one can be the host, and a warning names the others.
+  A host rebuilt under its old name is the new CI, as soon as its collector reports that one
+  instead of the old. Intended values and tags set on the old CI (its environment, its roles)
+  are not carried over: set them on the new one, and retire the old. Otherwise the choice stays
+  the same from run to run until you rename or retire one.
 - **Groups:** `type_<type>`, `tag_<tag>`, and `<attribute>_<value>` for each `group_by`
   attribute (default `environment` and `role`, so `environment_prod`, `role_web`). Characters
   outside `[A-Za-z0-9_]` become `_`.

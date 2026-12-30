@@ -200,7 +200,7 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rels := !queryFalse(r, "relationships")
-	snap, err := s.store.ConfigSnapshot(r.Context(), store.SnapshotFilter{Types: queryList(r, "type"), Statuses: statuses, Relationships: rels})
+	snap, err := s.store.ConfigSnapshot(r.Context(), store.SnapshotFilter{Types: queryList(r, "type"), Statuses: statuses, Relationships: rels, MissedRuns: s.ingest.StaleAfter()})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -217,7 +217,7 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 		t := store.ConfigTarget(c)
 		vars := set.Render(t, false).Vars
 		vars[config.ReservedVar] = ngcdbVar(c, observed, rels)
-		hosts[i] = config.Host{Name: c.Name, Type: c.Type, Tags: c.Tags, Match: t.Match, Vars: vars}
+		hosts[i] = config.Host{ID: c.ID, Name: c.Name, Type: c.Type, ReplacedBy: snap.Replaced[c.ID], Tags: c.Tags, Match: t.Match, Vars: vars}
 	}
 	writeJSON(w, http.StatusOK, config.BuildInventory(hosts, groupBy))
 }

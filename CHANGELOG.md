@@ -27,6 +27,12 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **A rebuilt host is the one in the inventory.** A host rebuilt under its
+  old name is a new CI, and until the old one went stale `GET
+  /api/inventory` gave Ansible the old one, with its old address. It now
+  gives the new one from the first snapshot that has it. Two machines that
+  share a name keep the one they had. The inventory's warnings name the CIs
+  concerned, by ID.
 - **A removed host goes stale even if it ran the agent.** The agent goes
   with its host and never sends a snapshot without it, which kept the CI
   `active`, and in the Ansible inventory, for good. A source now stops
