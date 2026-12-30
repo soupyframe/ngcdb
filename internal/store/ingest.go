@@ -304,9 +304,13 @@ func (s *Store) LoadSeen(ctx context.Context, cis []CI) error {
 // before but not in runID, and returns the IDs whose missed_runs reached
 // threshold and that are still active (the ones to mark stale), unless
 // another (source, scope) still reports the CI (its missed_runs is under
-// threshold): a CI goes stale only when every source that saw it has
-// stopped, so two sources don't stale and revive it in turn.
-func (s *Store) Missing(ctx context.Context, source, scopeKey, runID string, threshold int) ([]string, error) {
+// threshold and it reported the CI within quietAfter): a CI goes stale only
+// when every source that saw it has stopped, so two sources don't stale and
+// revive it in turn. The time matters for a source that ends with the CI,
+// such as the agent on a removed host: it sends no further snapshot to miss
+// the CI in, so its missed_runs stays 0 for good. quietAfter <= 0 lets such
+// a source hold the CI forever.
+func (s *Store) Missing(ctx context.Context, source, scopeKey, runID string, threshold int, quietAfter time.Duration) ([]string, error) {
 	rows, err := s.db.Query(ctx,
 		`WITH missed AS (
 		     UPDATE ingest_presence SET missed_runs = missed_runs + 1
@@ -316,9 +320,10 @@ func (s *Store) Missing(ctx context.Context, source, scopeKey, runID string, thr
 		  WHERE m.missed_runs >= $4 AND ci.status = 'active'
 		    AND NOT EXISTS (SELECT 1 FROM ingest_presence p
 		                     WHERE p.ci_id = m.ci_id AND p.missed_runs < $4
+		                       AND ($5::float8 <= 0 OR p.last_seen > now() - $5 * interval '1 second')
 		                       AND NOT (p.source = $1 AND p.scope_key = $2))
 		  ORDER BY m.ci_id`,
-		source, scopeKey, runID, threshold)
+		source, scopeKey, runID, threshold, quietAfter.Seconds())
 	if err != nil {
 		return nil, err
 	}

@@ -27,6 +27,14 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **A removed host goes stale even if it ran the agent.** The agent goes
+  with its host and never sends a snapshot without it, which kept the CI
+  `active`, and in the Ansible inventory, for good. A source now stops
+  counting once it has not reported the CI for 36 hours
+  (`NGCDB_SOURCE_QUIET_AFTER`; `0` for the old behaviour). After the
+  upgrade, expect hosts removed long ago to go stale on their collector's
+  next run. If a collector runs less than once a day, set it longer than
+  that interval first.
 - **`restore.sh` no longer touches the live database until the dump has
   restored.** It used to drop the database first, so a damaged dump left
   the server down with nothing to go back to. It now restores into a second

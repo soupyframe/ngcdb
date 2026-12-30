@@ -92,9 +92,14 @@ Limits that hold today:
   them. There is no "this CI as it was on a date" query yet. Once the
   observed-change retention purges a row, that observed value can no
   longer be rebuilt; people's edits are kept forever.
-- **Stale CIs are never retired automatically.** A CI that its collectors
-  stop reporting goes `stale`, and a person retires it. A stale or retired
-  CI that is observed again goes back to `active`.
+- **Stale CIs are never retired automatically.** A CI goes `stale` when a
+  collector's snapshots stop listing it and no other source has reported it
+  for 36 hours (`NGCDB_SOURCE_QUIET_AFTER`), and a person retires it. A
+  stale or retired CI that is observed again goes back to `active`.
+- **Silence alone makes nothing stale.** A host only its agent reports (a
+  physical server outside any collector) stays `active` when the agent
+  stops, since a dead agent and a removed host look the same. A policy that
+  requires `seen.agent:ge:now-24h` lists them.
 - **Collectors:** Proxmox VE, Azure, the host agent (Linux and Windows,
   with Docker/Podman containers and IPMI), and Ansible facts. There is no
   VMware, AWS, GCP, Kubernetes or network device (SNMP, LLDP) collector.
