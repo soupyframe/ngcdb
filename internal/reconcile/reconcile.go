@@ -38,6 +38,13 @@ var SourcePattern = schema.SourcePattern
 // briefly unreachable), not a removed machine.
 const DefaultStaleAfterRuns = 3
 
+// DefaultQuietAfter is how long a source's last report of a CI keeps the CI
+// from going stale when another source's snapshots miss it. After that the
+// source has gone quiet and no longer counts: the agent on a removed host
+// never sends the snapshot that would miss it. A day and a half, so a
+// collector that runs once a day always counts.
+const DefaultQuietAfter = 36 * time.Hour
+
 // deadlockAttempts is how many times a run is tried when PostgreSQL rolls
 // it back as the victim of a deadlock with another run.
 const deadlockAttempts = 4
@@ -47,6 +54,16 @@ type Processor struct {
 	Store *store.Store
 	// StaleAfterRuns overrides DefaultStaleAfterRuns when positive.
 	StaleAfterRuns int
+	// QuietAfter overrides DefaultQuietAfter when not zero; negative means
+	// a source that stopped sending counts forever.
+	QuietAfter time.Duration
+}
+
+func (p *Processor) quietAfter() time.Duration {
+	if p.QuietAfter != 0 {
+		return p.QuietAfter
+	}
+	return DefaultQuietAfter
 }
 
 // StaleAfter is how many consecutive snapshots must miss a CI before it goes
@@ -234,7 +251,7 @@ func (p *Processor) process(ctx context.Context, actor store.Actor, req ingest.R
 			if resp.Counts.Failed > 0 {
 				resp.StaleSkipped = true
 			} else {
-				ids, err := tx.Missing(ctx, actor.Source, scopeKey, runID, p.StaleAfter())
+				ids, err := tx.Missing(ctx, actor.Source, scopeKey, runID, p.StaleAfter(), p.quietAfter())
 				if err != nil {
 					return err
 				}
