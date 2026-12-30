@@ -13,6 +13,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -23,10 +24,10 @@ import (
 	"github.com/soupyframe/ngcdb/internal/schema"
 )
 
-// Token scopes. read and write are for people and trusted collectors, admin
-// for the people who manage tokens. ingest
-// and enrol are narrow, for a token on every host: each is a
-// token's only scope and comes with a Grant.
+// Token scopes. read and write are for people, admin for the people who
+// manage tokens. The others are narrow, for programs: each is a token's only
+// scope and comes with a Grant. ingest and enrol are for a token on every
+// host, collect for a collector that reads many.
 const (
 	ScopeRead  = "read"
 	ScopeWrite = "write"
@@ -36,6 +37,13 @@ const (
 	ScopeAdmin = "admin"
 	// ScopeIngest allows POST /api/ingest/{source} only, within the Grant.
 	ScopeIngest = "ingest"
+	// ScopeCollect is for a collector: it may send the Grant's source for
+	// any ingest scope (POST /api/ingest/{source}), such as each cluster or
+	// subscription it reads, and that source's managed prefixes (PUT
+	// /api/managed-prefixes/{source}), nothing else. A write token could
+	// also change intended values and config contexts, which reach every
+	// host through Ansible.
+	ScopeCollect = "collect"
 	// ScopeEnrol allows POST /api/enrol only, which issues an ingest token
 	// for one host with the Grant's source and types.
 	ScopeEnrol = "enrol"
@@ -76,29 +84,53 @@ type Token struct {
 // HasScope reports whether t carries scope.
 func (t Token) HasScope(scope string) bool { return slices.Contains(t.Scopes, scope) }
 
-// Grant is what an ingest or enrolment token may send: one source, item
-// types from a list, and (ingest tokens only) exactly one scope.
+// Grant is what a narrow token may send: one source, item types from a list
+// (a collect token without one: any type), and (ingest tokens only) exactly
+// one scope.
 type Grant struct {
-	Source string            `json:"source"`
-	Scope  map[string]string `json:"scope,omitempty"`
-	Types  []string          `json:"types"`
+	Source string `json:"source"`
+	// MoreSources are the other sources a collect token may send: the
+	// Proxmox collector sends backups as a source of their own.
+	MoreSources []string          `json:"more_sources,omitempty"`
+	Scope       map[string]string `json:"scope,omitempty"`
+	Types       []string          `json:"types"`
+}
+
+// Sources lists every source the grant covers, Source first.
+func (g Grant) Sources() []string { return append([]string{g.Source}, g.MoreSources...) }
+
+// CheckSource says why source falls outside the grant, or "".
+func (g Grant) CheckSource(source string) string {
+	if slices.Contains(g.Sources(), source) {
+		return ""
+	}
+	return fmt.Sprintf("token may only send source %s, not %q", quoteList(g.Sources()), source)
+}
+
+func quoteList(list []string) string {
+	q := make([]string, len(list))
+	for i, s := range list {
+		q[i] = strconv.Quote(s)
+	}
+	return strings.Join(q, " or ")
 }
 
 // Check lists why an ingest request with this source, scope and item types
-// falls outside the grant; none means it is allowed.
+// falls outside the grant; none means it is allowed. A grant without a scope
+// or types (a collect token's) allows any.
 func (g Grant) Check(source string, scope map[string]string, itemTypes []string) []string {
 	var problems []string
-	if source != g.Source {
-		problems = append(problems, fmt.Sprintf("token may only send source %q, not %q", g.Source, source))
+	if why := g.CheckSource(source); why != "" {
+		problems = append(problems, why)
 	}
-	if !maps.Equal(scope, g.Scope) {
+	if len(g.Scope) > 0 && !maps.Equal(scope, g.Scope) {
 		want, _ := json.Marshal(g.Scope)
 		got, _ := json.Marshal(scope)
 		problems = append(problems, fmt.Sprintf("token may only send scope %s, not %s", want, got))
 	}
 	seen := map[string]bool{}
 	for _, t := range itemTypes {
-		if !seen[t] && !slices.Contains(g.Types, t) {
+		if len(g.Types) > 0 && !seen[t] && !slices.Contains(g.Types, t) {
 			problems = append(problems, fmt.Sprintf("token may not send items of type %q (allowed: %s)", t, strings.Join(g.Types, ", ")))
 		}
 		seen[t] = true
@@ -133,10 +165,11 @@ type TokenSpec struct {
 	// Plain is the secret; empty generates a random one.
 	Plain string
 	// Scopes: read and/or write (none means both), admin (which adds read
-	// and write), or exactly one of ingest, enrol, report and scan.
+	// and write), or exactly one of ingest, collect, enrol, report and scan.
 	Scopes []string
 	// Grant is required for ingest (with a scope), enrol (without one),
-	// report and scan (a source only), and refused otherwise.
+	// collect (without one; types optional), report and scan (a source
+	// only), and refused otherwise.
 	Grant *Grant
 	// ExpiresAt, if set, must be in the future.
 	ExpiresAt *time.Time
@@ -177,7 +210,7 @@ func (s *Store) issueToken(ctx context.Context, a Actor, spec TokenSpec) (plain,
 	if len(plain) < 20 {
 		return "", "", schema.Problems{"token must be at least 20 characters"}
 	}
-	var source, types any
+	var source, more, types any
 	var scope []byte
 	diff := []FieldDiff{
 		{Field: "name", New: jsonValue(spec.Name)},
@@ -185,6 +218,9 @@ func (s *Store) issueToken(ctx context.Context, a Actor, spec TokenSpec) (plain,
 	}
 	if g := spec.Grant; g != nil {
 		source, types = g.Source, g.Types
+		if len(g.MoreSources) > 0 {
+			more = g.MoreSources
+		}
 		if g.Scope != nil {
 			scope, _ = json.Marshal(g.Scope)
 		}
@@ -194,7 +230,7 @@ func (s *Store) issueToken(ctx context.Context, a Actor, spec TokenSpec) (plain,
 		diff = append(diff, FieldDiff{Field: "expires_at", New: jsonValue(spec.ExpiresAt)})
 	}
 	if spec.Grant != nil && spec.Grant.Types == nil {
-		types = nil // a report token: no types column
+		types = nil // a report token, or a collect token for every type: no types column
 	}
 	err = s.InTx(ctx, func(tx *Store) error {
 		if spec.Grant != nil && len(spec.Grant.Types) > 0 {
@@ -203,9 +239,9 @@ func (s *Store) issueToken(ctx context.Context, a Actor, spec TokenSpec) (plain,
 			}
 		}
 		if err := tx.db.QueryRow(ctx,
-			`INSERT INTO api_token (name, token_hash, scopes, expires_at, ingest_source, ingest_scope, ingest_types)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			spec.Name, hashToken(plain), spec.Scopes, spec.ExpiresAt, source, scope, types).Scan(&id); err != nil {
+			`INSERT INTO api_token (name, token_hash, scopes, expires_at, ingest_source, ingest_scope, ingest_types, ingest_more_sources)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			spec.Name, hashToken(plain), spec.Scopes, spec.ExpiresAt, source, scope, types, more).Scan(&id); err != nil {
 			return mapPgError(err)
 		}
 		return tx.logChange(ctx, a, EntityAPIToken, id, OpCreate, nil, diff)
@@ -219,6 +255,9 @@ func (s *Store) issueToken(ctx context.Context, a Actor, spec TokenSpec) (plain,
 // maxTokenName is the longest token name, in characters: a source, a colon
 // and the longest host name enrolment takes fit.
 const maxTokenName = 200
+
+// narrowScopes are the scopes that come alone and with a Grant.
+var narrowScopes = []string{ScopeIngest, ScopeCollect, ScopeEnrol, ScopeReport, ScopeScan}
 
 // normalize checks the spec and fills in defaults: read and write when no
 // scope is given or with admin, and a grant's types sorted without duplicates.
@@ -234,12 +273,12 @@ func (spec *TokenSpec) normalize(now time.Time) error {
 		return schema.Problems{"expires_at: expiry must be in the future"}
 	}
 	narrow := slices.ContainsFunc(spec.Scopes, func(sc string) bool {
-		return sc == ScopeIngest || sc == ScopeEnrol || sc == ScopeReport || sc == ScopeScan
+		return slices.Contains(narrowScopes, sc)
 	})
 	if !narrow {
 		for _, sc := range spec.Scopes {
 			if sc != ScopeRead && sc != ScopeWrite && sc != ScopeAdmin {
-				return schema.Problems{fmt.Sprintf("unknown scope %q (want %q, %q, %q, %q, %q, %q or %q)", sc, ScopeRead, ScopeWrite, ScopeAdmin, ScopeIngest, ScopeEnrol, ScopeReport, ScopeScan)}
+				return schema.Problems{fmt.Sprintf("unknown scope %q (want %q, %q, %q or one of %s)", sc, ScopeRead, ScopeWrite, ScopeAdmin, strings.Join(narrowScopes, ", "))}
 			}
 		}
 		switch {
@@ -249,12 +288,12 @@ func (spec *TokenSpec) normalize(now time.Time) error {
 			spec.Scopes = []string{ScopeRead, ScopeWrite}
 		}
 		if spec.Grant != nil {
-			return schema.Problems{fmt.Sprintf("only %q, %q, %q and %q tokens have a source", ScopeIngest, ScopeEnrol, ScopeReport, ScopeScan)}
+			return schema.Problems{fmt.Sprintf("only tokens with one of the scopes %s have a source", strings.Join(narrowScopes, ", "))}
 		}
 		return nil
 	}
 	if len(spec.Scopes) != 1 {
-		return schema.Problems{fmt.Sprintf("%q, %q, %q and %q must be a token's only scope", ScopeIngest, ScopeEnrol, ScopeReport, ScopeScan)}
+		return schema.Problems{fmt.Sprintf("%s: each must be a token's only scope", strings.Join(narrowScopes, ", "))}
 	}
 	g := spec.Grant
 	if sc := spec.Scopes[0]; sc == ScopeReport || sc == ScopeScan {
@@ -267,20 +306,31 @@ func (spec *TokenSpec) normalize(now time.Time) error {
 			return schema.Problems{fmt.Sprintf("a %q token needs a source (%s)", sc, example)}
 		case !schema.SourcePattern.MatchString(g.Source):
 			return schema.Problems{fmt.Sprintf("source %q must match %s", g.Source, schema.SourcePattern)}
-		case len(g.Types) > 0 || len(g.Scope) > 0:
-			return schema.Problems{fmt.Sprintf("a %q token has a source only, no scope or types", sc)}
+		case len(g.Types) > 0 || len(g.Scope) > 0 || len(g.MoreSources) > 0:
+			return schema.Problems{fmt.Sprintf("a %q token has one source only, no scope or types", sc)}
 		}
 		spec.Grant = &Grant{Source: g.Source}
 		return nil
+	}
+	if g != nil && len(g.MoreSources) > 0 && spec.Scopes[0] != ScopeCollect {
+		return schema.Problems{fmt.Sprintf("a %q token has one source", spec.Scopes[0])}
+	}
+	if g == nil && spec.Scopes[0] == ScopeCollect {
+		return schema.Problems{"a \"collect\" token needs a source (the collector's, for example proxmox)"}
 	}
 	if g == nil {
 		return schema.Problems{fmt.Sprintf("a %q token needs a source and item types", spec.Scopes[0])}
 	}
 	var problems schema.Problems
-	if !schema.SourcePattern.MatchString(g.Source) {
-		problems = append(problems, fmt.Sprintf("source %q must match %s", g.Source, schema.SourcePattern))
+	for _, src := range g.Sources() {
+		if !schema.SourcePattern.MatchString(src) {
+			problems = append(problems, fmt.Sprintf("source %q must match %s", src, schema.SourcePattern))
+		}
 	}
-	if len(g.Types) == 0 {
+	more := slices.DeleteFunc(slices.Clone(g.MoreSources), func(src string) bool { return src == g.Source })
+	slices.Sort(more)
+	more = slices.Compact(more)
+	if len(g.Types) == 0 && spec.Scopes[0] != ScopeCollect {
 		problems = append(problems, "at least one item type is required")
 	}
 	types := slices.Clone(g.Types)
@@ -302,6 +352,13 @@ func (spec *TokenSpec) normalize(now time.Time) error {
 				break
 			}
 		}
+	case ScopeCollect:
+		if len(g.Scope) > 0 {
+			problems = append(problems, fmt.Sprintf("a collect token sends any scope of its source: for a single one, use an %q token", ScopeIngest))
+		}
+		if len(types) == 0 {
+			types = nil // every type
+		}
 	case ScopeEnrol:
 		if len(g.Scope) > 0 {
 			problems = append(problems, fmt.Sprintf("an enrol token has no scope: each host's token gets {%q: <host>}", EnrolScopeKey))
@@ -310,7 +367,7 @@ func (spec *TokenSpec) normalize(now time.Time) error {
 	if len(problems) > 0 {
 		return problems
 	}
-	spec.Grant = &Grant{Source: g.Source, Scope: maps.Clone(g.Scope), Types: types}
+	spec.Grant = &Grant{Source: g.Source, MoreSources: more, Scope: maps.Clone(g.Scope), Types: types}
 	return nil
 }
 
@@ -376,18 +433,18 @@ func (s *Store) EnsureBootstrapToken(ctx context.Context, plain string) (bool, e
 }
 
 // tokenColumns are scanned by scanToken, in this order.
-const tokenColumns = `id, name, scopes, created_at, expires_at, last_used_at, revoked_at, ingest_source, ingest_scope, ingest_types`
+const tokenColumns = `id, name, scopes, created_at, expires_at, last_used_at, revoked_at, ingest_source, ingest_scope, ingest_types, ingest_more_sources`
 
 func scanToken(row pgx.Row) (TokenInfo, error) {
 	var t TokenInfo
 	var source *string
 	var scope []byte
-	var types []string
-	if err := row.Scan(&t.ID, &t.Name, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt, &source, &scope, &types); err != nil {
+	var types, more []string
+	if err := row.Scan(&t.ID, &t.Name, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt, &source, &scope, &types, &more); err != nil {
 		return t, err
 	}
 	if source != nil {
-		t.Grant = &Grant{Source: *source, Types: types}
+		t.Grant = &Grant{Source: *source, MoreSources: more, Types: types}
 		if scope != nil {
 			if err := json.Unmarshal(scope, &t.Grant.Scope); err != nil {
 				return t, fmt.Errorf("token %s: ingest scope: %w", t.ID, err)

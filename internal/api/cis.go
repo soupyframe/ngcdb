@@ -408,11 +408,12 @@ func (s *Server) postIngest(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	// An ingest token sends one scope and its item types only. Refused
-	// before the run starts, so it leaves no ingest_run row. Its run may
-	// not write the CIs another scope's token reports either.
+	// An ingest token sends one scope and its item types only, a collect
+	// token its item types if it lists any. Refused before the run starts,
+	// so it leaves no ingest_run row. Its run may not write the CIs that
+	// another scope's ingest token reports either.
 	process := s.ingest.Process
-	if tok, _ := r.Context().Value(ctxKey{}).(store.Token); tok.HasScope(store.ScopeIngest) && tok.Grant != nil {
+	if tok, _ := r.Context().Value(ctxKey{}).(store.Token); (tok.HasScope(store.ScopeIngest) || tok.HasScope(store.ScopeCollect)) && tok.Grant != nil {
 		process = s.ingest.ProcessExclusive
 		types := make([]string, len(req.Items))
 		for i, it := range req.Items {

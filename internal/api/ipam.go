@@ -33,7 +33,7 @@ func (s *Server) ipamRoutes() {
 	m.Handle("POST /api/prefixes/{id}/allocate-prefix", s.auth(s.allocatePrefix))
 	m.Handle("GET /api/prefixes/{id}/history", s.auth(s.entityHistory(store.EntityPrefix)))
 	// Prefixes another system masters, sent whole per scope (collect-azure).
-	m.Handle("PUT /api/managed-prefixes/{source}", s.auth(s.putManagedPrefixes))
+	m.Handle("PUT /api/managed-prefixes/{source}", s.authorize(allowCollect, s.putManagedPrefixes))
 
 	m.Handle("GET /api/ip-ranges", s.auth(s.listIPRanges))
 	m.Handle("POST /api/ip-ranges", s.auth(create[rangeBody](s, s.store.CreateIPRange, "/api/v1/ip-ranges/", func(r store.IPRange) string { return r.ID })))

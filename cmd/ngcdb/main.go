@@ -6,8 +6,8 @@
 //	ngcdb migrate                    run migrations and exit
 //	ngcdb token create -name NAME    create an API token and print it once; with
 //	                                 -scopes ingest or enrol, also -source and -types
-//	                                 (and -ingest-scope for ingest); with report or
-//	                                 scan, -source alone
+//	                                 (and -ingest-scope for ingest); with collect
+//	                                 (a collector's), report or scan, -source alone
 //	ngcdb token list [-all]          list tokens (never their secrets); -all includes revoked ones
 //	ngcdb token revoke NAME|ID       revoke a token; it stops working at once
 //	ngcdb version                    print the build's version and commit
@@ -382,6 +382,7 @@ func migrateWithRetry(ctx context.Context, dsn string, log *slog.Logger) error {
 const tokenUsage = `usage: ngcdb token create -name NAME [-scopes read,write] [-expires DURATION]
        ngcdb token create -name NAME -scopes admin [-expires DURATION]
        ngcdb token create -name NAME -scopes ingest -source SOURCE -ingest-scope K=V[,K=V] -types T[,T] [-expires DURATION]
+       ngcdb token create -name NAME -scopes collect -source SOURCE[,SOURCE] [-types T[,T]] [-expires DURATION]
        ngcdb token create -name NAME -scopes enrol -source SOURCE -types T[,T] [-expires DURATION]
        ngcdb token create -name NAME -scopes report -source SOURCE [-expires DURATION]
        ngcdb token create -name NAME -scopes scan -source SOURCE [-expires DURATION]
@@ -404,10 +405,10 @@ func token(ctx context.Context, dsn string, args []string, out io.Writer) error 
 	switch sub {
 	case "create":
 		name := fs.String("name", "", "token name (required)")
-		scopes := fs.String("scopes", "read,write", "comma-separated scopes: read and write; admin (read, write and managing tokens); or one of ingest, enrol, report and scan")
-		source := fs.String("source", "", "ingest, enrol, report and scan tokens: the only source the token may send or report for")
+		scopes := fs.String("scopes", "read,write", "comma-separated scopes: read and write; admin (read, write and managing tokens); or one of collect (a collector), ingest, enrol, report and scan")
+		source := fs.String("source", "", "collect, ingest, enrol, report and scan tokens: the only source the token may send or report for (collect: one or more, comma-separated)")
 		ingestScope := fs.String("ingest-scope", "", "ingest tokens: the only scope the token may send, as key=value[,key=value]")
-		types := fs.String("types", "", "ingest and enrol tokens: the item types the token may send, comma-separated")
+		types := fs.String("types", "", "ingest, enrol and collect tokens: the item types the token may send, comma-separated (collect: none means every type)")
 		expires := fs.Duration("expires", 0, "expire the token after this long (for example 24h); 0 never expires")
 		run = func(st *store.Store) error {
 			spec, err := tokenSpec(*name, *scopes, *source, *ingestScope, *types, *expires, time.Now())
@@ -479,7 +480,13 @@ func tokenSpec(name, scopes, source, ingestScope, types string, expires time.Dur
 	if source == "" && ingestScope == "" && types == "" {
 		return spec, nil
 	}
-	spec.Grant = &store.Grant{Source: source, Types: splitList(types)}
+	spec.Grant = &store.Grant{Types: splitList(types)}
+	if list := splitList(source); len(list) > 0 {
+		spec.Grant.Source = list[0]
+		if len(list) > 1 {
+			spec.Grant.MoreSources = list[1:]
+		}
+	}
 	for _, kv := range splitList(ingestScope) {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || k == "" {
@@ -505,12 +512,12 @@ func splitList(s string) []string {
 }
 
 // grantLabel shows an ingest or enrolment token's grant in one column:
-// source, scope and item types.
+// sources, scope and item types.
 func grantLabel(g *store.Grant) string {
 	if g == nil {
 		return "-"
 	}
-	parts := []string{g.Source}
+	parts := []string{strings.Join(g.Sources(), ",")}
 	keys := slices.Sorted(maps.Keys(g.Scope))
 	for _, k := range keys {
 		parts = append(parts, k+"="+g.Scope[k])

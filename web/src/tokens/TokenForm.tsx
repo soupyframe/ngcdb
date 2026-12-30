@@ -34,7 +34,7 @@ function Form({ host, onCreated }: { host: Host; onCreated(t: Created): void }) 
   const set = (k: string, f: (x: string) => void) => (x: string) => { f(x); pr.clearKey(k); };
   useTitle('New token');
 
-  const narrow = access === 'ingest' || access === 'enrol' || access === 'report' || access === 'scan';
+  const narrow = access === 'collect' || access === 'ingest' || access === 'enrol' || access === 'report' || access === 'scan';
   const needsTypes = access === 'ingest' || access === 'enrol';
   useEffect(() => {
     if (!needsTypes || all) return;
@@ -52,7 +52,8 @@ function Form({ host, onCreated }: { host: Host; onCreated(t: Created): void }) 
     pr.clear();
     const problems: string[] = [];
     if (!name.trim()) problems.push('name: required');
-    if (narrow && !source.trim()) problems.push('source: required');
+    const sources = source.split(',').map((s) => s.trim()).filter(Boolean);
+    if (narrow && !sources.length) problems.push('source: required');
     const pairs = access === 'ingest' ? parseScope(scope) : {};
     if (!pairs) problems.push('scope: write it as key=value');
     else if (access === 'ingest' && !Object.keys(pairs).length) problems.push('scope: at least one key=value');
@@ -63,7 +64,8 @@ function Form({ host, onCreated }: { host: Host; onCreated(t: Created): void }) 
     }
     let grant: Grant | undefined;
     if (narrow) {
-      grant = { source: source.trim() };
+      grant = access === 'collect' ? { source: sources[0] } : { source: source.trim() };
+      if (access === 'collect' && sources.length > 1) grant.more_sources = sources.slice(1);
       if (access === 'ingest') grant.scope = pairs!;
       if (needsTypes) grant.types = types;
     }
@@ -111,12 +113,13 @@ function Form({ host, onCreated }: { host: Host; onCreated(t: Created): void }) 
                 onChange={(e) => { setDays(Number(e.target.value)); pr.clearKey('expires_at'); }}>
                 {expiryOptions(access).map(([d, label]) => <option key={d} value={d}>{label}</option>)}
               </select>
-              {!narrow && access !== 'admin' ? <div id="tk-days-help" className="help">Never is for collectors; a person&apos;s token should expire.</div> : null}
+              {!narrow && access !== 'admin' ? <div id="tk-days-help" className="help">A person&apos;s token should expire. For a collector, choose the Collector access.</div> : null}
               {pr.err('expires_at') ? <div id="tk-days-err" className="field-error">{pr.err('expires_at')}</div> : null}
             </div>
             {narrow ? (
-              <TextField id="tk-source" label="Source" value={source} onChange={set('source', setSource)} error={pr.err('source')}
-                placeholder={access === 'report' ? 'zabbix' : access === 'scan' ? 'ping' : 'agent'} mono help="The only source it may send." />
+              <TextField id="tk-source" label={access === 'collect' ? 'Sources' : 'Source'} value={source} onChange={set('source', setSource)} error={pr.err('source')}
+                placeholder={access === 'collect' ? 'proxmox, proxmox-backup' : access === 'report' ? 'zabbix' : access === 'scan' ? 'ping' : 'agent'} mono
+                help={access === 'collect' ? 'The only sources it may send, comma-separated: azure for collect-azure; proxmox, proxmox-backup for collect-proxmox.' : 'The only source it may send.'} />
             ) : null}
             {access === 'ingest' ? (
               <TextField id="tk-scope" label="Scope" value={scope} onChange={set('scope', setScope)} error={pr.err('scope')}

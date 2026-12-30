@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 ---
-# ngcdb server and a token with the write scope (one per collector).
+# ngcdb server and a token for this source: ngcdb token create -name NAME
+# -scopes collect -source SOURCE (one per collector; one with the write scope works too).
 ngcdb_url: "{{ lookup('ansible.builtin.env', 'NGCDB_URL') | default('http://localhost:8080', true) }}"
 ngcdb_token: "{{ lookup('ansible.builtin.env', 'NGCDB_TOKEN') }}"
 

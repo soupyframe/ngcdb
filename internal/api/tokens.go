@@ -100,7 +100,7 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 type TokenRequest struct {
 	Name string `json:"name"`
 	// Scopes: read and/or write, admin (which adds both), or exactly one of
-	// ingest, enrol, report and scan. Required here, unlike on the CLI.
+	// ingest, collect, enrol, report and scan. Required here, unlike on the CLI.
 	Scopes    []string     `json:"scopes"`
 	Grant     *store.Grant `json:"grant,omitempty"`
 	ExpiresAt *time.Time   `json:"expires_at,omitempty"`

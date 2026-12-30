@@ -11,7 +11,7 @@ import { FilterBar, History, countText, useFilter } from '../ipam/parts';
 import { typeLabel, type CIType } from '../schema';
 import { ErrorBox, Head, StatusBadge } from '../ui/parts';
 import {
-  ACCESS, UI_SOURCE, accessLabel, accessOf, grantText, scopeText, statusOf,
+  ACCESS, UI_SOURCE, accessLabel, accessOf, grantText, scopeText, sourcesOf, statusOf,
   type Access, type Grant, type Status, type Token,
 } from './model';
 
@@ -112,7 +112,7 @@ export function Tokens({ host }: { host: Host }) {
   const columns: Column<Token>[] = [
     { label: 'Name', cell: (t) => <><span className="mono">{t.name}</span>{t.id === data.me.id ? <span className="muted"> (you)</span> : null}</> },
     { label: 'Status', className: 'r-col-status', cell: (t) => <StatusBadge status={statusOf(t)} /> },
-    { label: 'Access', cell: (t) => <>{accessLabel(t)}{t.grant ? <div className="sub">{scopeText(t.grant) || t.grant.source}</div> : null}</> },
+    { label: 'Access', cell: (t) => <>{accessLabel(t)}{t.grant ? <div className="sub">{scopeText(t.grant) || sourcesOf(t.grant).join(', ')}</div> : null}</> },
     { label: 'Last used', cell: (t) => (t.last_used_at ? <Time iso={t.last_used_at} rel /> : <span className="muted">never</span>) },
     { label: 'Expires', cell: (t) => (t.expires_at ? <Time iso={t.expires_at} rel /> : <Dash />) },
     {
@@ -183,7 +183,7 @@ function Preview({ host, t, types, busy, onRevoke }: {
 }) {
   const facts: [string, ReactNode][] = [
     ['Access', accessLabel(t)],
-    ['Source', t.grant ? <span className="mono">{t.grant.source}</span> : null],
+    [t.grant?.more_sources?.length ? 'Sources' : 'Source', t.grant ? <span className="mono">{sourcesOf(t.grant).join(', ')}</span> : null],
     ['Scope', scopeText(t.grant) ? <span className="mono">{scopeText(t.grant)}</span> : null],
     ['Item types', t.grant?.types?.length ? t.grant.types.map((x) => typeLabel(types.get(x), x)).join(', ') : null],
     ['Created', <Time iso={t.created_at} />],
