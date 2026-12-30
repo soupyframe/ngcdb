@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -240,19 +241,24 @@ func ConfigTarget(c *CI) config.Target {
 // consistent snapshot.
 type ConfigSnapshot struct {
 	Types    []schema.CIType
-	CIs      []CI // with attributes, by name then type then id
+	CIs      []CI // with attributes, by name then type then age
 	Contexts []config.Context
+	// Replaced names, for a CI that shares its name with another of CIs and
+	// whose place that one took, the other's ID (see replacedCIs).
+	Replaced map[string]string
 }
 
 // SnapshotFilter selects the CIs of a ConfigSnapshot. Empty Types means
 // every type whose schema sets x-ngcdb-inventory: true; IDs, if set,
 // restricts to those CIs (any type). Relationships also loads each CI's
-// links (LoadLinks).
+// links (LoadLinks); MissedRuns is how many snapshots in a row must miss a CI
+// for Replaced to count it as gone although it was seen beside its namesake.
 type SnapshotFilter struct {
 	Types         []string
 	Statuses      []string
 	IDs           []string
 	Relationships bool
+	MissedRuns    int
 }
 
 // ConfigSnapshot reads the CI types, the selected CIs with their attribute
@@ -301,6 +307,9 @@ func (s *Store) ConfigSnapshot(ctx context.Context, f SnapshotFilter) (ConfigSna
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if snap.Replaced, err = tx.replacedCIs(ctx, snap.CIs, f.MissedRuns); err != nil {
+			return err
+		}
 		if err := tx.loadAttributes(ctx, snap.CIs); err != nil {
 			return err
 		}
@@ -318,6 +327,63 @@ func (s *Store) ConfigSnapshot(ctx context.Context, f SnapshotFilter) (ConfigSna
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(tx pgx.Tx) error { return read(&Store{pool: s.pool, db: tx, schemas: s.schemas}) })
 	return snap, err
+}
+
+// replacedCIs finds the CIs of cis (sorted by name) whose place another CI of
+// the same name took, such as a host rebuilt with a new identity whose old CI
+// has not gone stale yet: old ID to new ID. That takes a source that reports
+// the new one and stopped reporting the old one, in every scope it had it in,
+// either before the new one existed or for at least missedRuns snapshots.
+// One missed snapshot is not enough for two CIs that were there together:
+// they may be two machines sharing a name, and the one Ansible reaches must
+// not change with a hiccup. If the sources disagree, neither replaced the
+// other. No query if every name is used once.
+func (s *Store) replacedCIs(ctx context.Context, cis []CI, missedRuns int) (map[string]string, error) {
+	byID := map[string]*CI{}
+	for i := 1; i < len(cis); i++ {
+		if cis[i].Name == cis[i-1].Name {
+			byID[cis[i-1].ID], byID[cis[i].ID] = &cis[i-1], &cis[i]
+		}
+	}
+	if len(byID) == 0 {
+		return nil, nil
+	}
+	if missedRuns <= 0 {
+		missedRuns = 1
+	}
+	rows, err := s.db.Query(ctx,
+		`WITH p AS (
+		     SELECT ci_id, source, min(missed_runs) AS missed, max(last_seen) AS last_seen
+		       FROM ingest_presence WHERE ci_id = ANY ($1::uuid[]) GROUP BY ci_id, source)
+		 SELECT o.ci_id::text, n.ci_id::text
+		   FROM p o JOIN p n ON n.source = o.source AND n.ci_id <> o.ci_id
+		   JOIN ci oc ON oc.id = o.ci_id JOIN ci nc ON nc.id = n.ci_id AND nc.name = oc.name
+		  WHERE n.missed = 0 AND o.missed > 0 AND (o.last_seen < nc.created_at OR o.missed >= $2)
+		  ORDER BY nc.created_at, nc.id`,
+		slices.Collect(maps.Keys(byID)), missedRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	pairs := map[[2]string]bool{}
+	var order [][2]string
+	for rows.Next() {
+		var p [2]string
+		if err := rows.Scan(&p[0], &p[1]); err != nil {
+			return nil, err
+		}
+		if !pairs[p] {
+			pairs[p] = true
+			order = append(order, p)
+		}
+	}
+	out := map[string]string{}
+	for _, p := range order {
+		if !pairs[[2]string{p[1], p[0]}] {
+			out[p[0]] = p[1]
+		}
+	}
+	return out, rows.Err()
 }
 
 func nonNil(s []string) []string {

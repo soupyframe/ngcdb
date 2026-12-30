@@ -49,7 +49,9 @@ type Processor struct {
 	StaleAfterRuns int
 }
 
-func (p *Processor) staleAfterRuns() int {
+// StaleAfter is how many consecutive snapshots must miss a CI before it goes
+// stale: StaleAfterRuns, or the default.
+func (p *Processor) StaleAfter() int {
 	if p.StaleAfterRuns > 0 {
 		return p.StaleAfterRuns
 	}
@@ -232,7 +234,7 @@ func (p *Processor) process(ctx context.Context, actor store.Actor, req ingest.R
 			if resp.Counts.Failed > 0 {
 				resp.StaleSkipped = true
 			} else {
-				ids, err := tx.Missing(ctx, actor.Source, scopeKey, runID, p.staleAfterRuns())
+				ids, err := tx.Missing(ctx, actor.Source, scopeKey, runID, p.StaleAfter())
 				if err != nil {
 					return err
 				}

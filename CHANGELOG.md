@@ -27,6 +27,13 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **A rebuilt host is the one in the inventory.** A host rebuilt under its
+  old name is a new CI, and until the old one went stale `GET
+  /api/inventory` gave Ansible the old one, with its old address. It now
+  gives the new one from the first snapshot that has it. Two machines that
+  share a name keep the one they had. The inventory's warnings name the CIs
+  concerned, by ID.
+
 ## 1.0.0 (2026-12-18)
 
 The first stable release: from here the API (`/api/v1`), the ingest and
