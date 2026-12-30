@@ -1260,7 +1260,7 @@ ol.timeline.nested > li { padding-bottom: 10px; }
 .r-status { padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; background: var(--neutral-soft); color: var(--neutral); }
 .r-status-active { background: var(--ok-soft); color: var(--ok); }
 .r-status-stale, .r-status-expired { background: var(--warn-soft); color: var(--warn); }
-.r-status-retired, .r-status-revoked { background: var(--neutral-soft); color: var(--muted); }
+.r-status-retired, .r-status-revoked, .r-status-disabled { background: var(--neutral-soft); color: var(--muted); }
 .r-status-open { background: var(--danger-soft); color: var(--danger); }
 .r-status-workaround { background: var(--warn-soft); color: var(--warn); }
 .r-status-fixed { background: var(--ok-soft); color: var(--ok); }

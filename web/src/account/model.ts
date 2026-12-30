@@ -13,7 +13,7 @@ export interface Me extends Token {
 export const ROLES: Record<string, { label: string; help: string }> = {
   reader: { label: 'Reader', help: 'Sees everything, changes nothing.' },
   editor: { label: 'Editor', help: 'Sees and edits everything except tokens.' },
-  admin: { label: 'Administrator', help: 'Sees and edits everything, and manages tokens.' },
+  admin: { label: 'Administrator', help: 'Sees and edits everything, and manages tokens and people.' },
 };
 
 export function isPerson(me: Me): boolean {

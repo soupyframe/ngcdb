@@ -166,6 +166,64 @@ func (s *Store) createUser(ctx context.Context, u *AppUser, c UserClaims) error 
 	return nil
 }
 
+// UserInfo is a person as an administrator sees them: with the sessions
+// they have open.
+type UserInfo struct {
+	AppUser
+	Sessions      int        `json:"sessions"`                  // live ones
+	SessionScopes []string   `json:"session_scopes,omitempty"`  // of the one that may do most
+	SessionsEnd   *time.Time `json:"sessions_end_at,omitempty"` // when the last one expires
+}
+
+// UserInfos returns everyone who has signed in with their live sessions, by
+// handle; with a ref, only the person with that ID or handle (ignoring
+// case, as handles are unique that way).
+func (s *Store) UserInfos(ctx context.Context, ref string) ([]UserInfo, error) {
+	rows, err := s.db.Query(ctx,
+		`WITH live AS (
+			SELECT user_id, count(*) AS n, max(expires_at) AS ends,
+			       (array_agg(array_to_string(scopes, ',') ORDER BY cardinality(scopes) DESC))[1] AS scopes
+			  FROM session WHERE revoked_at IS NULL AND expires_at > now() GROUP BY user_id)
+		 SELECT `+userColumns+`, coalesce(n, 0), coalesce(scopes, ''), ends
+		   FROM app_user LEFT JOIN live ON user_id = id
+		  WHERE $1 = '' OR id::text = lower($1) OR lower(handle) = lower($1)
+		  ORDER BY lower(handle)`, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UserInfo{}
+	for rows.Next() {
+		var u UserInfo
+		var scopes string
+		if err := rows.Scan(&u.ID, &u.Issuer, &u.Subject, &u.TenantID, &u.ObjectID, &u.Handle,
+			&u.DisplayName, &u.Email, &u.Disabled, &u.LastSignInAt, &u.CreatedAt,
+			&u.Sessions, &scopes, &u.SessionsEnd); err != nil {
+			return nil, err
+		}
+		if scopes != "" {
+			u.SessionScopes = strings.Split(scopes, ",")
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// GetUser returns the person with this ID or handle.
+func (s *Store) GetUser(ctx context.Context, ref string) (UserInfo, error) {
+	if ref == "" {
+		return UserInfo{}, ErrNotFound
+	}
+	list, err := s.UserInfos(ctx, ref)
+	if err != nil {
+		return UserInfo{}, err
+	}
+	if len(list) == 0 {
+		return UserInfo{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
 // ListUsers returns everyone who has signed in, by handle.
 func (s *Store) ListUsers(ctx context.Context) ([]AppUser, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+userColumns+` FROM app_user ORDER BY lower(handle)`)
@@ -184,8 +242,10 @@ func (s *Store) ListUsers(ctx context.Context) ([]AppUser, error) {
 	return out, rows.Err()
 }
 
-// SetUserDisabled disables or re-enables a person. Disabling ends their
-// sessions at once. Both are logged; setting what is already set is not.
+// SetUserDisabled disables or re-enables a person. Either way their sessions
+// end at once: re-enabling must not bring back one that a sign-in racing
+// with the disabling left behind. Both are logged; setting what is already
+// set is not.
 func (s *Store) SetUserDisabled(ctx context.Context, a Actor, id string, disabled bool) (AppUser, error) {
 	var u AppUser
 	err := s.InTx(ctx, func(tx *Store) error {
@@ -208,9 +268,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, a Actor, id string, disable
 			{Field: "disabled", Old: jsonValue(!disabled), New: jsonValue(disabled)}}); err != nil {
 			return err
 		}
-		if disabled {
-			_, err = tx.revokeSessions(ctx, a, "user_id = $1", u.ID)
-		}
+		_, err = tx.revokeSessions(ctx, a, "user_id = $1", u.ID)
 		return err
 	})
 	return u, err

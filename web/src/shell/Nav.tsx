@@ -3,7 +3,7 @@
 // The two-tier menu: an icon rail of areas, then a
 // list for the chosen area. The CIs list groups types by their schema's
 // x-ngcdb-menu-group and folds types with no CIs. Areas whose page filters itself (What if…,
-// Change requests, Known errors, Compliance, Ingest runs, Audit log, Tokens) have no list, so the page gets the width.
+// Change requests, Known errors, Compliance, Ingest runs, Audit log, Tokens, People) have no list, so the page gets the width.
 import { useEffect, useState, type ReactNode } from 'react';
 import { typeLabel, type CIType } from '../schema';
 import { Count } from '../ui/parts';
@@ -30,6 +30,7 @@ export const AREAS: AreaDef[] = [
   { area: 'model', label: 'Types and contexts', href: '#/types' },
   { area: 'audit', label: 'Audit log', href: '#/audit' },
   { area: 'tokens', label: 'Tokens', href: '#/tokens', admin: true },
+  { area: 'people', label: 'People', href: '#/people', admin: true },
 ];
 
 export function hasMenu(area: Area): boolean {

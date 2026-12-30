@@ -82,7 +82,7 @@ function dismissalHref(name: string): string {
 }
 
 // objectHref is the object's page, or its row in a list; '' for one with
-// no page (a gone one, a relationship type, a person).
+// no page (a gone one, a relationship type, a session).
 export function objectHref(o: AuditObject | undefined): string {
   if (!o) return '';
   if (o.entity === 'relationship') return o.from ? '#/cis/' + o.from + '?at=relationships' : '';
@@ -101,6 +101,7 @@ export function objectHref(o: AuditObject | undefined): string {
     case 'known_error': return '#/known-errors?view=all&sel=' + sel;
     case 'dismissal': return dismissalHref(o.name);
     case 'api_token': return '#/tokens?status=any&sel=' + sel;
+    case 'app_user': return '#/people?sel=' + sel;
     default: return '';
   }
 }

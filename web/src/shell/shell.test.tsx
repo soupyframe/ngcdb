@@ -132,12 +132,14 @@ describe('App', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/me', expect.anything()));
     await screen.findByRole('navigation', { name: 'Areas' });
     expect(screen.queryByRole('link', { name: 'Tokens' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'People' })).toBeNull();
     unmount();
 
     clearCaches();
     scopes = ['read', 'write', 'admin'];
     render(<App />);
     expect(await screen.findByRole('link', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'People' })).toBeTruthy();
   });
 
   it('focuses the search box on "/" and leaves keys typed into it alone', async () => {

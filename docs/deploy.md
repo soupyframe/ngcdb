@@ -474,6 +474,34 @@ provider about the redirect URI means `NGCDB_EXTERNAL_URL` and the registered
 URI differ; "Sign-in is unavailable" means the server can't reach the issuer
 (outbound HTTPS). The server's log has the reason for each.
 
+### When someone leaves, or a role changes
+
+Taking someone's role away in Entra stops their next sign-in, not a session
+already open (up to `NGCDB_SESSION_LENGTH`). To end it now, as an
+administrator open People:
+
+- **Sign out everywhere** ends their sessions. They may sign in again, with
+  the role Entra gives them then: use it when a role changed or a laptop was
+  lost.
+- **Disable** also refuses their next sign-in, whatever Entra says, until
+  someone enables them. You can't disable yourself.
+
+API tokens aren't tied to a person, so neither stops a token they hold. Their
+entry on the People page links to the tokens they made; revoke what is theirs
+under Tokens.
+
+On the server, without signing in:
+
+```bash
+docker compose exec server ngcdb user list
+```
+
+```bash
+docker compose exec server ngcdb user disable alice@example.com
+```
+
+`enable` and `sign-out` work the same way. Every change is in the audit log.
+
 ## Collectors
 
 `collect-azure` and `collect-proxmox` are in the image and can run as

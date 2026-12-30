@@ -10,6 +10,10 @@
 //	                                 (a collector's), report or scan, -source alone
 //	ngcdb token list [-all]          list tokens (never their secrets); -all includes revoked ones
 //	ngcdb token revoke NAME|ID       revoke a token; it stops working at once
+//	ngcdb user list                  list the people who have signed in, and their open sessions
+//	ngcdb user disable HANDLE|ID     end a person's sessions and refuse their next sign-in
+//	ngcdb user enable HANDLE|ID      let them sign in again
+//	ngcdb user sign-out HANDLE|ID    end their sessions; they may sign in again
 //	ngcdb version                    print the build's version and commit
 //
 // Configuration comes from the environment: DATABASE_URL (required),
@@ -91,11 +95,13 @@ func run(args []string, log *slog.Logger) error {
 		return store.MigrateUp(dsn)
 	case "token":
 		return token(ctx, dsn, args, os.Stdout)
+	case "user":
+		return user(ctx, dsn, args, os.Stdout)
 	case "help", "-h", "--help":
-		fmt.Println("usage: ngcdb serve | migrate | token ... | version\n" + tokenUsage)
+		fmt.Println("usage: ngcdb serve | migrate | token ... | user ... | version\n" + tokenUsage + "\n" + userUsage)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (try: serve, migrate, token, version)", cmd)
+		return fmt.Errorf("unknown command %q (try: serve, migrate, token, user, version)", cmd)
 	}
 }
 
@@ -389,7 +395,7 @@ const tokenUsage = `usage: ngcdb token create -name NAME [-scopes read,write] [-
        ngcdb token list [-all]
        ngcdb token revoke NAME|ID`
 
-// cliActor is the change_log actor for token commands, which talk to the
+// cliActor is the change_log actor for token and user commands, which talk to the
 // database directly (there is no API token to name).
 var cliActor = store.Actor{Name: "cli", Source: "cli"}
 
