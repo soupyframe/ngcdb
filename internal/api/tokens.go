@@ -34,7 +34,7 @@ func allowAdmin(tok store.Token, _ *http.Request) string {
 	if tok.HasScope(store.ScopeAdmin) {
 		return ""
 	}
-	return fmt.Sprintf("managing tokens needs the %q scope", store.ScopeAdmin)
+	return fmt.Sprintf("managing tokens and people needs the %q scope", store.ScopeAdmin)
 }
 
 // Me is the reply of GET /api/me: the token or session asking, so a client

@@ -24,6 +24,7 @@ export const icons = {
   model: <Svg><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></Svg>,
   audit: <Svg><path d="M4 12a8 8 0 1 1 2.6 5.9M4 20v-4h4" /><path d="M12 8v4l3 2" /></Svg>,
   tokens: <Svg><circle cx="8" cy="16" r="4" /><path d="M11 13l8-8M16 8l3 3M13.5 10.5l2 2" /></Svg>,
+  people: <Svg><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.5 2.9-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 15c2.2.7 3.5 2.4 3.5 5" /></Svg>,
   search: <Svg size={16}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></Svg>,
   moon: <Svg size={18}><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" /></Svg>,
   sun: <Svg size={18}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></Svg>,

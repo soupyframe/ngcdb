@@ -85,7 +85,7 @@ describe('model', () => {
     expect(objectHref({ ...OBJECTS[3], gone: false })).toBe('#/compliance?sel=has-env');
     expect(objectHref(OBJECTS[4])).toBe('#/ipam/prefixes?sel=' + id(5));
     expect(objectHref(obj({ entity: 'api_token' }))).toBe('#/tokens?status=any&sel=' + id(1));
-    expect(objectHref(obj({ entity: 'app_user' }))).toBe('');
+    expect(objectHref(obj({ entity: 'app_user', id: id(1) }))).toBe('#/people?sel=' + id(1));
     expect(objectHref(undefined)).toBe('');
   });
 

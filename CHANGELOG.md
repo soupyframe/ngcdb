@@ -27,6 +27,14 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **Shut someone out at once.** Administrators get a People page: who has
+  signed in, what their session lets them do, and two actions, signing
+  them out everywhere and disabling them. Until now a person who left
+  kept their open session for up to eight hours unless someone edited
+  the database. The same on the server: `ngcdb user list`, `disable`,
+  `enable` and `sign-out`; over the API: `/api/v1/users` (experimental).
+  API tokens aren't tied to a person: revoke those separately.
+
 ## 1.0.0 (2026-12-18)
 
 The first stable release: from here the API (`/api/v1`), the ingest and

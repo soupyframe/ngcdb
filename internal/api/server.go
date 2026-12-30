@@ -151,6 +151,7 @@ func (s *Server) routes() {
 	s.failureRoutes()       // failures.go: failures a monitoring system reports
 	s.seenRoutes()          // seen.go: addresses the network sweep saw responding
 	s.tokenRoutes()         // tokens.go: API tokens, and who is asking
+	s.userRoutes()          // users.go: the people who sign in
 	s.agentRoutes()         // agent.go: ngcdb-agent builds for hosts to fetch
 	s.auditRoutes()         // auditlog.go: every change, newest first
 	s.knownErrorRoutes()    // knownerrors.go: known errors and the CIs they affect

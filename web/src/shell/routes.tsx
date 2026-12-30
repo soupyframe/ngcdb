@@ -34,6 +34,7 @@ import { Compliance } from '../compliance/Compliance';
 import { PolicyEditorPage } from '../compliance/PolicyEditor';
 import { AuditLog } from '../audit/AuditLog';
 import { Tokens } from '../tokens/Tokens';
+import { People } from '../people/People';
 import { AddHostPage } from '../hosts/AddHost';
 import { Account } from '../account/Account';
 import { TokenFormPage } from '../tokens/TokenForm';
@@ -44,7 +45,7 @@ import { ChangeRequestFormPage } from '../cr/ChangeRequestForm';
 import { Proposals } from '../proposals/Proposals';
 import { Dependencies } from '../dependencies/Dependencies';
 
-export type Area = 'cis' | 'impact' | 'ipam' | 'changes' | 'known' | 'compliance' | 'ingest' | 'model' | 'audit' | 'tokens' | 'account';
+export type Area = 'cis' | 'impact' | 'ipam' | 'changes' | 'known' | 'compliance' | 'ingest' | 'model' | 'audit' | 'tokens' | 'people' | 'account';
 
 export interface Route {
   area: Area;
@@ -159,6 +160,7 @@ export function route(parts: string[], query: URLSearchParams): Route {
     if (b === 'new') return r('tokens', 'tokens', (h) => <TokenFormPage host={h} />);
     return r('tokens', 'tokens', (h) => <Tokens host={h} />);
   }
+  if (a === 'people') return r('people', 'people', (h) => <People host={h} />);
   if (a === 'hosts' && b === 'new') return r('cis', '', (h) => <AddHostPage host={h} />);
   if (a === 'account') return r('account', 'account', (h) => <Account host={h} />);
   return { area: 'cis', nav: '', id: '', page: null, notFound: 'Page not found' };

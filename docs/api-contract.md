@@ -106,6 +106,8 @@ release notes. Don't build integrations on them yet:
 - `count=true` on `GET /cis` (how many CIs match, by type and status)
 - `GET /unknown-addresses`, `GET /unseen-records`, `GET /prefixes/{id}/map`
 - `GET /schema/pending`, `POST /schema/apply`
+- `/users` (the People page: who has signed in, disabling them and ending
+  their sessions; needs the `admin` scope)
 - `POST /compliance/preview`, `GET /package-names` (the policy editor's
   package name suggestions)
 - `PUT /managed-prefixes/{source}` (prefixes another system masters, such

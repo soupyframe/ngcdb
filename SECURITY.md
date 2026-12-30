@@ -25,9 +25,13 @@ Knowing these helps judge whether something is a vulnerability:
   scopes (for people: the roles reader, editor and admin); there are no finer
   permissions for people. Whoever has `write` can change any CI, type,
   context or policy, and that is by design. `admin` adds managing tokens and
-  reading the history of tokens, people and sessions.
+  people, and reading the history of tokens, people and sessions.
 - A role is read at sign-in and lasts for that session (8 hours by default):
   taking a role away at the provider doesn't end a session already open.
+  An administrator ends it, or disables the person, on the People page
+  (or with `ngcdb user` on the server); both hold from the next request.
+- API tokens aren't tied to a person: disabling someone doesn't stop a
+  token they hold. Revoke it too.
 - A session is an HttpOnly cookie. Requests that change something must pass
   a cross-origin check when they use it; a bearer token wins over it.
 - Host agents hold `ingest` tokens instead: one source, one scope (their
