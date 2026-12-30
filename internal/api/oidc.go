@@ -367,6 +367,7 @@ func (o *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 		o.fail(w, http.StatusInternalServerError, "Sign-in failed", "Something went wrong on the server.", false, err)
 		return
 	}
+	setCaller(r.Context(), store.UserActorPrefix+u.Handle)
 	if u.Disabled {
 		o.fail(w, http.StatusForbidden, "Account disabled", "Your ngcdb account is disabled. Ask an administrator.", false,
 			errors.New("disabled user"), "handle", u.Handle)
@@ -396,6 +397,7 @@ func (o *oidcService) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(o.sessionCookieName()); err == nil && c.Value != "" {
 		if sess, err := o.st.LookupSession(r.Context(), c.Value); err == nil {
 			a := store.Actor{Name: store.UserActorPrefix + sess.User.Handle, Source: "ui"}
+			setCaller(r.Context(), a.Name)
 			if _, err := o.st.RevokeSession(r.Context(), a, c.Value); err != nil {
 				o.log.Error("revoke session", "err", err)
 				writeError(w, http.StatusInternalServerError, "internal error", nil)

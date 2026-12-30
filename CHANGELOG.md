@@ -30,6 +30,12 @@ the upgrade notes and the record.
 - **`pool_max_conns` in `DATABASE_URL` works.** The deploy guide says to
   set it there for a larger connection pool, but the server then stopped at
   start with `unrecognized configuration parameter "pool_max_conns"`.
+- **The request log says who and from where.** Each `http` line now has
+  the person or token that asked (`actor`), the address the connection
+  came from (`remote`) and, behind a proxy, the client's address
+  (`forwarded_for`), refused requests included
+  ([docs/deploy.md](docs/deploy.md), "Who asked what"). If you export logs
+  over OpenTelemetry, they carry this too.
 - **Shut someone out at once.** Administrators get a People page: who has
   signed in, what their session lets them do, and two actions, signing
   them out everywhere and disabling them. Until now a person who left

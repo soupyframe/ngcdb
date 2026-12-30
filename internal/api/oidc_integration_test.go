@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -213,6 +214,11 @@ type signInEnv struct {
 
 func newSignInEnv(t *testing.T, mod func(*api.OIDCConfig)) *signInEnv {
 	t.Helper()
+	return newSignInEnvLog(t, mod, nil)
+}
+
+func newSignInEnvLog(t *testing.T, mod func(*api.OIDCConfig), log *slog.Logger) *signInEnv {
+	t.Helper()
 	st, dsn := storetest.New(t)
 	_, err := st.EnsureBootstrapToken(context.Background(), token)
 	require.NoError(t, err)
@@ -232,7 +238,7 @@ func newSignInEnv(t *testing.T, mod func(*api.OIDCConfig)) *signInEnv {
 	if mod != nil {
 		mod(cfg)
 	}
-	var handler http.Handler = api.New(st, nil, api.WithOIDC(cfg))
+	var handler http.Handler = api.New(st, log, api.WithOIDC(cfg))
 	h.Store(&handler)
 	return &signInEnv{st: st, dsn: dsn, idp: idp, srv: srv}
 }

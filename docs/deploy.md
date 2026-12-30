@@ -649,6 +649,30 @@ collector never stops or slows the server: the export is retried and
 logged as `telemetry export`. The server's start-up log line `telemetry`
 says which signals it sends.
 
+### Who asked what
+
+The server logs a line per request (`docker compose logs server`), except
+for `/healthz`, `/readyz` and `/metrics`:
+
+```
+msg=http method=PATCH path=/api/v1/cis status=200 dur_ms=12 actor=user:alex remote=172.18.0.1 forwarded_for=192.0.2.10
+```
+
+| Field | What |
+|---|---|
+| `actor` | who asked, as the audit log names them: `user:<handle>` or `token:<name>`. Left out when the request had no credentials, or bad ones |
+| `remote` | the address the connection came from: the proxy's, if you have one |
+| `forwarded_for` | the client's address according to that proxy (the last one in `X-Forwarded-For`). The nginx example above and Traefik send it |
+
+Trust `forwarded_for` only on lines whose `remote` is your proxy: a client
+that reaches the server's own port can send any value. Behind two proxies
+it is the address of the outer one.
+
+Docker deletes a container's log with the container, so an upgrade starts
+an empty one. To look further back, send the log elsewhere: a Docker
+logging driver such as `journald`, or the OpenTelemetry export above. It
+holds names and addresses of people, so keep it only as long as you need.
+
 ## Checklist for a new deployment
 
 - [ ] `.env` is 0600, never committed, and its secrets are in your password
