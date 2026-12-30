@@ -11,6 +11,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,13 +69,28 @@ func MigrateUp(dsn string) error {
 	return nil
 }
 
+// migrateDSN is dsn for golang-migrate: its pgx5:// scheme, without the
+// pool_* settings (pool_max_conns=10), which only pgxpool knows. The
+// migrator's plain connection would send them to PostgreSQL as parameters
+// of its own, and PostgreSQL refuses the connection.
 func migrateDSN(dsn string) string {
 	for _, p := range []string{"postgres://", "postgresql://"} {
-		if strings.HasPrefix(dsn, p) {
-			return "pgx5://" + strings.TrimPrefix(dsn, p)
+		if rest, ok := strings.CutPrefix(dsn, p); ok {
+			dsn = "pgx5://" + rest
+			break
 		}
 	}
-	return dsn
+	base, query, ok := strings.Cut(dsn, "?")
+	if !ok {
+		return dsn
+	}
+	params := slices.DeleteFunc(strings.Split(query, "&"), func(kv string) bool {
+		return strings.HasPrefix(kv, "pool_")
+	})
+	if len(params) == 0 {
+		return base
+	}
+	return base + "?" + strings.Join(params, "&")
 }
 
 func poolDSN(dsn string) string {
