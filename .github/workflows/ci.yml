@@ -3,7 +3,8 @@
 # The checks CONTRIBUTING.md lists, on every pull request and on master:
 # formatting, licence headers, vet (with and without the integration tag),
 # unit tests (which also load every schema pack), integration tests against
-# PostgreSQL in testcontainers, and the Ansible collection's unit tests.
+# PostgreSQL in testcontainers, the backup and restore scripts against a
+# throwaway compose project, and the Ansible collection's unit tests.
 name: ci
 
 on:
@@ -91,6 +92,14 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -tags=integration -timeout 25m ./...
+
+  backup:
+    name: backup and restore scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/test-backup.sh
 
   ansible:
     name: ansible collection unit tests

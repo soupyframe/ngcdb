@@ -96,6 +96,8 @@ func TestTokenCommandsGrant(t *testing.T) {
 	require.NoError(t, err)
 	_, err = cmd("-name", "agent:hv-01", "-scopes", "ingest", "-source", "agent", "-ingest-scope", "host=hv-01", "-types", "vm")
 	require.NoError(t, err)
+	_, err = cmd("-name", "collect-proxmox", "-scopes", "collect", "-source", "proxmox,proxmox-backup")
+	require.NoError(t, err)
 	_, err = cmd("-name", "bad", "-scopes", "ingest", "-source", "agent", "-types", "vm")
 	assert.ErrorContains(t, err, "needs a scope")
 	_, err = cmd("-name", "bad", "-scopes", "enrol", "-source", "agent", "-types", "router")
@@ -105,4 +107,5 @@ func TestTokenCommandsGrant(t *testing.T) {
 	require.NoError(t, token(ctx, dsn, []string{"list"}, &out))
 	assert.Regexp(t, `(?m)^agent-enrol\s+enrol\s+active\s.*\s\d{4}-\d\d-\d\d \d\d:\d\d\s+\S+\s+agent types=vm$`, out.String())
 	assert.Regexp(t, `(?m)^agent:hv-01\s+ingest\s+active\s.*\sagent host=hv-01 types=vm$`, out.String())
+	assert.Regexp(t, `(?m)^collect-proxmox\s+collect\s+active\s.*\sproxmox,proxmox-backup$`, out.String())
 }

@@ -24,8 +24,12 @@ Knowing these helps judge whether something is a vulnerability:
   provider (off unless configured). Both have the `read`, `write` and `admin`
   scopes (for people: the roles reader, editor and admin); there are no finer
   permissions for people. Whoever has `write` can change any CI, type,
-  context or policy, and that is by design. `admin` adds managing tokens and
-  people, and reading the history of tokens, people and sessions.
+  context or policy, and that is by design. That includes the variables
+  Ansible gets from the inventory (config contexts and intended values, which
+  may hold templates), so treat `write` as control over every host those
+  playbooks run on: give it to people, not to programs that only report.
+  `admin` adds managing tokens and people, and reading the history of tokens,
+  people and sessions.
 - A role is read at sign-in and lasts for that session (8 hours by default):
   taking a role away at the provider doesn't end a session already open.
   An administrator ends it, or disables the person, on the People page
@@ -37,6 +41,8 @@ Knowing these helps judge whether something is a vulnerability:
 - Host agents hold `ingest` tokens instead: one source, one scope (their
   host) and a list of item types, nothing else. An `enrol` token can only
   issue those, one per host, and cannot replace a host's active token. A
+  `collect` token, for a collector, can only send its own source's observed
+  data, for any scope, and that source's prefixes. A
   `report` token, for a monitoring system, can only report its own source's
   failures and ask for impact. Any of them may also ask who it is
   (`GET /api/me`) and fetch the ngcdb-agent builds (`GET /api/agent`). A

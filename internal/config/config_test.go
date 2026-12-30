@@ -302,12 +302,12 @@ func TestSame(t *testing.T) {
 
 func TestBuildInventory(t *testing.T) {
 	hosts := []Host{
-		{Name: "app01", Type: "vm", Tags: []string{"pci", "web-tier"},
+		{ID: "id-1", Name: "app01", Type: "vm", Tags: []string{"pci", "web-tier"},
 			Match: map[string]json.RawMessage{"environment": json.RawMessage(`"prod"`), "role": json.RawMessage(`["web","api"]`)},
 			Vars:  map[string]any{"a": 1}},
 		{Name: "hv-01", Type: "server", Match: map[string]json.RawMessage{"environment": json.RawMessage(`"prod"`)},
 			Vars: map[string]any{}},
-		{Name: "app01", Type: "server", Vars: map[string]any{"dup": true}},
+		{ID: "id-3", Name: "app01", Type: "server", Vars: map[string]any{"dup": true}},
 	}
 	inv := BuildInventory(hosts, DefaultGroupBy)
 	b, err := json.Marshal(inv)
@@ -315,7 +315,7 @@ func TestBuildInventory(t *testing.T) {
 	assert.JSONEq(t, `{
 		"_meta": {
 			"hostvars": {"app01": {"a": 1}, "hv-01": {}},
-			"warnings": ["host \"app01\": another CI already uses this name; skipped the server CI"]
+			"warnings": ["host \"app01\": several CIs use this name; kept the vm CI id-1 and skipped the server CI id-3: rename or retire one"]
 		},
 		"all": {"children": ["environment_prod", "role_api", "role_web", "tag_pci", "tag_web_tier", "type_server", "type_vm"]},
 		"type_vm": {"hosts": ["app01"]},
@@ -326,6 +326,23 @@ func TestBuildInventory(t *testing.T) {
 		"role_web": {"hosts": ["app01"]},
 		"role_api": {"hosts": ["app01"]}
 	}`, string(b))
+}
+
+// A CI another took the place of is left out wherever it sorts, unless that
+// would leave no host of the name.
+func TestBuildInventoryReplaced(t *testing.T) {
+	host := func(id, by string) Host {
+		return Host{ID: id, Name: "app01", Type: "vm", ReplacedBy: by, Vars: map[string]any{"id": id}}
+	}
+	inv := BuildInventory([]Host{host("old", "new"), host("new", "")}, nil)
+	assert.Equal(t, map[string]map[string]any{"app01": {"id": "new"}}, inv.Meta.HostVars)
+	assert.Equal(t, []string{"app01"}, inv.Groups["type_vm"].Hosts)
+	require.Len(t, inv.Meta.Warnings, 1)
+	assert.Contains(t, inv.Meta.Warnings[0], "vm CI old, which CI new replaced")
+
+	inv = BuildInventory([]Host{host("a", "b"), host("b", "c"), host("c", "a")}, nil)
+	assert.Equal(t, map[string]map[string]any{"app01": {"id": "a"}}, inv.Meta.HostVars)
+	assert.Len(t, inv.Meta.Warnings, 2)
 }
 
 func TestLoadPaths(t *testing.T) {

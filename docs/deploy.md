@@ -322,14 +322,34 @@ services:
 ## Backups and restore
 
 `backup.sh` dumps the database with `pg_dump` (custom format) into
-`backups/` beside it, checks that `pg_restore` can read the dump, and removes
-dumps older than `-k` days. Copy that directory off the host (or back the
+`backups/` beside it, checks that `pg_restore` can read the dump to its end,
+and removes dumps older than `-k` days that have the same label. So a nightly
+run (label `scheduled`) never removes a `before-<version>` dump: delete those
+yourself once you won't go back to that version. Copy that directory off the host (or back the
 whole host up, for example with Proxmox Backup Server); a backup on the same
 disk as the database is not enough.
 
-`restore.sh FILE` replaces the whole database with a dump: it stops the
-server, drops and recreates the database, restores, and starts the server.
-It asks first (`-y` skips the question). Both scripts read
+`restore.sh FILE` replaces the whole database with a dump. It restores into a
+second database while the server keeps running, and only when that has worked
+stops the server, swaps the two and starts it again, so the server is down for
+seconds and a damaged dump changes nothing. It asks first (`-y` skips the
+question).
+
+The database it replaced is kept beside the new one, under a name it prints
+(`ngcdb_replaced_<time>`). `./restore.sh -u ngcdb_replaced_<time>` puts it
+back. Nothing removes it, so once the restored one is right, drop it to free
+the space:
+
+```bash
+docker compose exec postgres dropdb -U ngcdb ngcdb_replaced_<time>
+```
+
+The disk must hold both for a while; `restore.sh` refuses if less is free than
+the live database takes. If you can't make room and don't need the live
+database, stop the server and drop it yourself first
+(`docker compose exec postgres dropdb -U ngcdb ngcdb`), then restore.
+
+Both scripts read
 `docker-compose.override.yml` as `docker compose` does, so the server comes
 back with your proxy settings. Try a restore on a spare host or
 compose project once, so the first one is not during an outage. In a project
@@ -494,8 +514,12 @@ part of the server: a cloud credential is in the collector's container only,
 and a slow or failing cloud API never touches the server. A larger
 deployment can still run them on their own hosts from the release binaries.
 
-1. Make a write token for the collector (Tokens page, or
-   `docker compose exec server ngcdb token create -name collect-azure -scopes read,write`).
+1. Make a token for the collector: Collector on the Tokens page, with the
+   source `azure` (for Proxmox, `proxmox,proxmox-backup`), or
+   `docker compose exec server ngcdb token create -name collect-azure -scopes collect -source azure`.
+   It can send what that collector sees and nothing else. Don't give a
+   collector a read and write token: that one can also change the variables
+   Ansible gets for every host.
 2. Copy `collect-azure.env.example` (or `collect-proxmox.env.example`) to
    `collect-azure.env` beside `docker-compose.yml`, `chmod 600` it, and fill
    it in: the service principal (or the clusters and their token secrets)
@@ -583,7 +607,7 @@ Not the proxy's network: nothing routes to a collector, it only calls out.
 | `service "collect-azure" has neither an image nor a build context specified` | `docker-compose.yml` predates the collectors (0.1.33 or earlier), so the override's `collect-azure` is the whole service | take `docker-compose.yml` from the release bundle |
 | `dial tcp: lookup server on 127.0.0.11:53: server misbehaving` (or `no such host`) | the collector shares no network with the server | add the server's internal network to the collector ("Networks"), then `docker compose up -d collect-azure` |
 | `unknown CI type "storage_account"` | the schema isn't applied yet | apply it on the Types page; the next try, within minutes, sends |
-| `401` or `403` on `/api/ingest/azure` | `NGCDB_TOKEN` is missing, revoked or read-only | make a write token and put it in the collector's env file |
+| `401` or `403` on `/api/ingest/azure` | `NGCDB_TOKEN` is missing, revoked or for another source | make a collector token for this source and put it in the collector's env file |
 | `AADSTS7000215` / `AADSTS700016` | the client secret is wrong or expired, or the client ID is | fix `AZURE_CLIENT_SECRET` / `AZURE_CLIENT_ID` |
 | `no subscriptions to collect` | the service principal has no role on any subscription | give it Reader (cmd/collect-azure/README.md) |
 

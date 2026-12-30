@@ -7,6 +7,7 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 export interface Grant {
   source: string;
+  more_sources?: string[]; // a collector's other sources
   scope?: Record<string, string>;
   types?: string[] | null;
 }
@@ -22,12 +23,13 @@ export interface Token {
   grant?: Grant;
 }
 
-export type Access = 'read' | 'write' | 'admin' | 'ingest' | 'enrol' | 'report' | 'scan';
+export type Access = 'read' | 'write' | 'admin' | 'collect' | 'ingest' | 'enrol' | 'report' | 'scan';
 
 export const ACCESS: { id: Access; label: string; help: string; scopes: string[] }[] = [
   { id: 'read', label: 'Read only', help: 'Sees everything, changes nothing.', scopes: ['read'] },
-  { id: 'write', label: 'Read and write', help: 'Sees and edits everything except tokens.', scopes: ['read', 'write'] },
+  { id: 'write', label: 'Read and write', help: 'Sees and edits everything except tokens, including the variables Ansible gets for every host.', scopes: ['read', 'write'] },
   { id: 'admin', label: 'Administrator', help: 'Read and write, and manages tokens.', scopes: ['admin'] },
+  { id: 'collect', label: 'Collector', help: 'Sends what one collector sees, for every cluster or subscription, nothing else.', scopes: ['collect'] },
   { id: 'enrol', label: 'Enrol hosts', help: 'Trades itself for one narrow token per host, nothing else.', scopes: ['enrol'] },
   { id: 'ingest', label: 'One ingest scope', help: 'Sends one source and scope (one host, one cluster), nothing else.', scopes: ['ingest'] },
   { id: 'report', label: 'Report failures', help: 'For a monitoring system: reports what is down and asks for its impact, nothing else.', scopes: ['report'] },
@@ -35,7 +37,7 @@ export const ACCESS: { id: Access; label: string; help: string; scopes: string[]
 ];
 
 export function accessOf(t: Token): Access {
-  for (const a of ['admin', 'ingest', 'enrol', 'report', 'scan', 'write'] as const) if (t.scopes.includes(a)) return a;
+  for (const a of ['admin', 'collect', 'ingest', 'enrol', 'report', 'scan', 'write'] as const) if (t.scopes.includes(a)) return a;
   return 'read';
 }
 
@@ -53,6 +55,11 @@ export function statusOf(t: Token, now = Date.now()): Status {
   return 'active';
 }
 
+// sourcesOf lists the sources a narrow token may send.
+export function sourcesOf(g: Grant): string[] {
+  return [g.source, ...(g.more_sources || [])];
+}
+
 export function scopeText(g: Grant | undefined): string {
   return Object.entries(g?.scope || {}).map(([k, v]) => k + '=' + v).join(', ');
 }
@@ -60,7 +67,7 @@ export function scopeText(g: Grant | undefined): string {
 // grantText is what a narrow token may send, on one line.
 export function grantText(g: Grant | undefined): string {
   if (!g) return '';
-  return [g.source, scopeText(g), (g.types || []).join(', ')].filter(Boolean).join(' · ');
+  return [sourcesOf(g).join(', '), scopeText(g), (g.types || []).join(', ')].filter(Boolean).join(' · ');
 }
 
 // parseScope reads "key=value" pairs, one per line or comma-separated;
@@ -88,7 +95,7 @@ export const EXPIRY: [number, string][] = [
 // secrets expire, a machine's own doesn't.
 export function defaultDays(a: Access): number {
   if (a === 'enrol') return 1;
-  return a === 'ingest' || a === 'report' || a === 'scan' ? 0 : 90;
+  return a === 'collect' || a === 'ingest' || a === 'report' || a === 'scan' ? 0 : 90;
 }
 
 // expiryOptions leaves out Never for an admin token (the server refuses it).

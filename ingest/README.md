@@ -25,7 +25,7 @@ sent to a real server returns the example responses (ids aside).
 
 ```
 POST /api/v1/ingest/{source}
-Authorization: Bearer ngcdb_…        (a token with the write scope, one per collector)
+Authorization: Bearer ngcdb_…        (a collect token for this source, one per collector)
 Content-Type: application/json
 ```
 
@@ -37,7 +37,9 @@ recorded as the source of every change. The body has:
 - `scope`: string labels saying what the snapshot covers, for example `{"cluster": "pve-a"}`.
   A snapshot needs one. CIs this source reported for the same scope before but missed by
   several snapshots in a row (`NGCDB_STALE_AFTER_RUNS`, default 3) go `stale`, unless another
-  source (or scope) still reports them; then they go stale once that one stops too. If `ci_type` is
+  source (or scope) still reports them; then they go stale once that one stops too: its snapshots
+  miss them as well, or it has not reported them for `NGCDB_SOURCE_QUIET_AFTER` (default 36h; an
+  agent removed with its host sends no snapshot to miss it in). If `ci_type` is
   set, every item must be of that type.
 - `items`: one per observed CI, with its `type`, `identity` (candidate identity values, tried in
   the type's `identity_keys` order), `observed` attribute values, and `relationships` to other
@@ -167,7 +169,7 @@ Unknown fields in the envelope are rejected.
 |---|---|
 | 200 | The run happened. Items fail one at a time: check `counts.failed` and `errors` |
 | 400 | The body is not valid JSON or has unknown fields |
-| 401 / 403 | No token, or a token without the write scope (or an ingest token sent outside its source, scope or types) |
+| 401 / 403 | No token, or a token without the write scope (or an ingest or collect token sent outside its source, scope or types) |
 | 413 | The body is over 32 MiB |
 | 422 | Bad source, mode or scope (for example a snapshot without a scope) |
 | 500 | The run failed as a whole and was rolled back |
@@ -192,8 +194,9 @@ ngcdbctl ingest -source ansible-facts -mode snapshot -scope site=dc1 facts.yaml
 ```
 
 It prints a summary and one line per failed item or relationship (`-json` prints the response
-instead), and exits 1 if the request was rejected or anything failed. The token needs the write
-scope; use one token per collector.
+instead), and exits 1 if the request was rejected or anything failed. Make one
+token per collector: `ngcdb token create -name NAME -scopes collect -source SOURCE` sends that
+source and nothing else (a token with the write scope works too, but can change everything).
 
 ## Go client
 

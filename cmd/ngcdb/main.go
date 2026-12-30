@@ -6,8 +6,8 @@
 //	ngcdb migrate                    run migrations and exit
 //	ngcdb token create -name NAME    create an API token and print it once; with
 //	                                 -scopes ingest or enrol, also -source and -types
-//	                                 (and -ingest-scope for ingest); with report or
-//	                                 scan, -source alone
+//	                                 (and -ingest-scope for ingest); with collect
+//	                                 (a collector's), report or scan, -source alone
 //	ngcdb token list [-all]          list tokens (never their secrets); -all includes revoked ones
 //	ngcdb token revoke NAME|ID       revoke a token; it stops working at once
 //	ngcdb user list                  list the people who have signed in, and their open sessions
@@ -20,6 +20,8 @@
 // NGCDB_LISTEN (default ":8080"), NGCDB_BOOTSTRAP_TOKEN (stored as the
 // "admin" token if no token exists yet), NGCDB_STALE_AFTER_RUNS (how many
 // consecutive snapshot runs must miss a CI before it goes stale; default 3),
+// NGCDB_SOURCE_QUIET_AFTER (how long another source's last report still keeps
+// such a CI from going stale; default 36h, 0 forever),
 // NGCDB_SCHEMA_DIR (a schema-pack folder the Types page can preview and
 // apply; unset turns that off), NGCDB_AGENT_DIR (a folder of ngcdb-agent
 // builds hosts may fetch; the image sets it), NGCDB_FAILURE_LEASE (how long a failure
@@ -108,6 +110,10 @@ func serve(ctx context.Context, dsn string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	quietAfter, err := sourceQuietAfter(os.Getenv("NGCDB_SOURCE_QUIET_AFTER"))
+	if err != nil {
+		return err
+	}
 	schemaDir, err := dirFromEnv("NGCDB_SCHEMA_DIR", os.Getenv("NGCDB_SCHEMA_DIR"))
 	if err != nil {
 		return err
@@ -160,7 +166,7 @@ func serve(ctx context.Context, dsn string, log *slog.Logger) error {
 	if err := migrateWithRetry(ctx, dsn, log); err != nil {
 		return err
 	}
-	log.Info("ingest settings", "stale_after_runs", staleAfter, "run_retention", runRetention, "observed_change_retention", observedRetention)
+	log.Info("ingest settings", "stale_after_runs", staleAfter, "source_quiet_after", quietAfter, "run_retention", runRetention, "observed_change_retention", observedRetention)
 	log.Info("token limits", "per_minute", limits.PerMinute, "host_per_minute", limits.HostPerMinute, "host_max_body", limits.HostMaxBody)
 	log.Info("telemetry", "metrics", "/metrics", "otlp", tel.Signals.String())
 	if oidcCfg != nil {
@@ -200,7 +206,7 @@ func serve(ctx context.Context, dsn string, log *slog.Logger) error {
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           ui.With(api.New(st, log, api.WithStaleAfterRuns(staleAfter), api.WithSchemaDir(schemaDir), api.WithAgentDir(agentDir), api.WithFailureLease(lease), api.WithFailureStorm(storm), api.WithLimits(limits), api.WithOIDC(oidcCfg), api.WithMetrics(tel.Handler()))), // the UI at /, the API under /api, sign-in under /auth, metrics at /metrics
+		Handler:           ui.With(api.New(st, log, api.WithStaleAfterRuns(staleAfter), api.WithQuietAfter(quietAfter), api.WithSchemaDir(schemaDir), api.WithAgentDir(agentDir), api.WithFailureLease(lease), api.WithFailureStorm(storm), api.WithLimits(limits), api.WithOIDC(oidcCfg), api.WithMetrics(tel.Handler()))), // the UI at /, the API under /api, sign-in under /auth, metrics at /metrics
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
@@ -245,6 +251,20 @@ func staleAfterRuns(v string) (int, error) {
 		return 0, fmt.Errorf("NGCDB_STALE_AFTER_RUNS must be a whole number of at least 1, got %q", v)
 	}
 	return n, nil
+}
+
+// sourceQuietAfter parses NGCDB_SOURCE_QUIET_AFTER: hours or days, at least
+// an hour, or 0 for a source that stopped sending to count forever. Empty
+// means reconcile.DefaultQuietAfter.
+func sourceQuietAfter(v string) (time.Duration, error) {
+	if v == "" {
+		return reconcile.DefaultQuietAfter, nil
+	}
+	d, ok := store.ParseDuration(v)
+	if !ok || d < 0 || (d > 0 && d < time.Hour) {
+		return 0, fmt.Errorf("NGCDB_SOURCE_QUIET_AFTER must be a duration of at least 1h (for example 36h or 2d), or 0 to never give up on a source, got %q", v)
+	}
+	return d, nil
 }
 
 // failureLease parses NGCDB_FAILURE_LEASE: a duration of at least a
@@ -368,6 +388,7 @@ func migrateWithRetry(ctx context.Context, dsn string, log *slog.Logger) error {
 const tokenUsage = `usage: ngcdb token create -name NAME [-scopes read,write] [-expires DURATION]
        ngcdb token create -name NAME -scopes admin [-expires DURATION]
        ngcdb token create -name NAME -scopes ingest -source SOURCE -ingest-scope K=V[,K=V] -types T[,T] [-expires DURATION]
+       ngcdb token create -name NAME -scopes collect -source SOURCE[,SOURCE] [-types T[,T]] [-expires DURATION]
        ngcdb token create -name NAME -scopes enrol -source SOURCE -types T[,T] [-expires DURATION]
        ngcdb token create -name NAME -scopes report -source SOURCE [-expires DURATION]
        ngcdb token create -name NAME -scopes scan -source SOURCE [-expires DURATION]
@@ -390,10 +411,10 @@ func token(ctx context.Context, dsn string, args []string, out io.Writer) error 
 	switch sub {
 	case "create":
 		name := fs.String("name", "", "token name (required)")
-		scopes := fs.String("scopes", "read,write", "comma-separated scopes: read and write; admin (read, write and managing tokens); or one of ingest, enrol, report and scan")
-		source := fs.String("source", "", "ingest, enrol, report and scan tokens: the only source the token may send or report for")
+		scopes := fs.String("scopes", "read,write", "comma-separated scopes: read and write; admin (read, write and managing tokens); or one of collect (a collector), ingest, enrol, report and scan")
+		source := fs.String("source", "", "collect, ingest, enrol, report and scan tokens: the only source the token may send or report for (collect: one or more, comma-separated)")
 		ingestScope := fs.String("ingest-scope", "", "ingest tokens: the only scope the token may send, as key=value[,key=value]")
-		types := fs.String("types", "", "ingest and enrol tokens: the item types the token may send, comma-separated")
+		types := fs.String("types", "", "ingest, enrol and collect tokens: the item types the token may send, comma-separated (collect: none means every type)")
 		expires := fs.Duration("expires", 0, "expire the token after this long (for example 24h); 0 never expires")
 		run = func(st *store.Store) error {
 			spec, err := tokenSpec(*name, *scopes, *source, *ingestScope, *types, *expires, time.Now())
@@ -465,7 +486,13 @@ func tokenSpec(name, scopes, source, ingestScope, types string, expires time.Dur
 	if source == "" && ingestScope == "" && types == "" {
 		return spec, nil
 	}
-	spec.Grant = &store.Grant{Source: source, Types: splitList(types)}
+	spec.Grant = &store.Grant{Types: splitList(types)}
+	if list := splitList(source); len(list) > 0 {
+		spec.Grant.Source = list[0]
+		if len(list) > 1 {
+			spec.Grant.MoreSources = list[1:]
+		}
+	}
 	for _, kv := range splitList(ingestScope) {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || k == "" {
@@ -491,12 +518,12 @@ func splitList(s string) []string {
 }
 
 // grantLabel shows an ingest or enrolment token's grant in one column:
-// source, scope and item types.
+// sources, scope and item types.
 func grantLabel(g *store.Grant) string {
 	if g == nil {
 		return "-"
 	}
-	parts := []string{g.Source}
+	parts := []string{strings.Join(g.Sources(), ",")}
 	keys := slices.Sorted(maps.Keys(g.Scope))
 	for _, k := range keys {
 		parts = append(parts, k+"="+g.Scope[k])
