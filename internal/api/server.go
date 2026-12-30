@@ -67,6 +67,17 @@ func WithStaleAfterRuns(n int) Option {
 	return func(s *Server) { s.ingest.StaleAfterRuns = n }
 }
 
+// WithQuietAfter sets how long a source's last report of a CI keeps it from
+// going stale when another source's snapshots miss it; 0 means forever.
+func WithQuietAfter(d time.Duration) Option {
+	return func(s *Server) {
+		if d <= 0 {
+			d = -1 // the Processor's 0 is its default
+		}
+		s.ingest.QuietAfter = d
+	}
+}
+
 // WithOIDC turns on sign-in: /auth/login, /auth/callback and
 // /auth/logout, and session cookies as a second way to authenticate. A nil
 // cfg leaves it off. The provider is contacted on first use, not here.

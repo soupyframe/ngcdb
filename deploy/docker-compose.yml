@@ -43,6 +43,8 @@ services:
       NGCDB_LISTEN: ":8080"
       NGCDB_BOOTSTRAP_TOKEN: ${NGCDB_BOOTSTRAP_TOKEN:?set NGCDB_BOOTSTRAP_TOKEN in .env}
       NGCDB_STALE_AFTER_RUNS: ${NGCDB_STALE_AFTER_RUNS:-3}
+      # How long a source that stopped sending still keeps a CI active (empty: 36h).
+      NGCDB_SOURCE_QUIET_AFTER: ${NGCDB_SOURCE_QUIET_AFTER-}
       # How long ingest runs are kept (empty: 14d; 0 forever).
       NGCDB_INGEST_RUN_RETENTION: ${NGCDB_INGEST_RUN_RETENTION-}
       # How long collector-observed changes stay in the change log (empty: 365d).

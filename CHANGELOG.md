@@ -27,6 +27,15 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **A removed host goes stale even if it ran the agent.** The agent goes
+  with its host and never sends a snapshot without it, which kept the CI
+  `active`, and in the Ansible inventory, for good. A source now stops
+  counting once it has not reported the CI for 36 hours
+  (`NGCDB_SOURCE_QUIET_AFTER`; `0` for the old behaviour). After the
+  upgrade, expect hosts removed long ago to go stale on their collector's
+  next run. If a collector runs less than once a day, set it longer than
+  that interval first.
+
 ## 1.0.0 (2026-12-18)
 
 The first stable release: from here the API (`/api/v1`), the ingest and
