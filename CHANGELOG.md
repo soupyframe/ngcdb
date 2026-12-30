@@ -27,6 +27,13 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+## 1.1.0 (2026-12-30)
+
+Hosts that are removed or rebuilt no longer mislead the inventory, a
+failed restore leaves the live database as it was, collectors get tokens
+that can only send their data, and administrators can shut a person out at
+once.
+
 - **`pool_max_conns` in `DATABASE_URL` works.** The deploy guide says to
   set it there for a larger connection pool, but the server then stopped at
   start with `unrecognized configuration parameter "pool_max_conns"`.
@@ -85,6 +92,12 @@ the upgrade notes and the record.
   dumps with its own label: the nightly run used to delete
   `before-<version>` dumps, the way back from an upgrade, after 14 days.
   Delete those yourself. Take both scripts from the release bundle.
+- Dependencies: the image is built with Go 1.27; pgx 5.14.0 and web minor
+  updates.
+
+Upgrade: migration 30; apply the schema pack. Take `backup.sh` and
+`restore.sh` from the new bundle. Collectors' read and write tokens keep
+working; replace them with `collect` ones.
 
 ## 1.0.0 (2026-12-18)
 
