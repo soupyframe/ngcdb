@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -468,6 +469,66 @@ func TestStaleAfterMissedRuns(t *testing.T) {
 	assert.Equal(t, 1, snapshot(hv1, hv2).Counts.Revived)
 	assert.Zero(t, snapshot(hv1).Counts.Stale)
 	assert.Equal(t, store.StatusActive, status("hv-02"))
+}
+
+// A removed VM goes stale although its agent reported it too: the agent went
+// with the VM, so it never sends the snapshot that would miss it, and counts
+// only until it has been quiet for QuietAfter.
+func TestStaleOnceTheOtherSourceIsQuiet(t *testing.T) {
+	st, dsn := storetest.New(t)
+	setupOn(t, st)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	require.NoError(t, err)
+	defer conn.Close(ctx)
+	require.Equal(t, 36*time.Hour, reconcile.DefaultQuietAfter)
+
+	agent := store.Actor{Name: "token:agent:app01", Source: "agent"}
+	send := func(p *reconcile.Processor, a store.Actor, scope map[string]string, items ...ingest.Item) ingest.Response {
+		t.Helper()
+		resp, err := p.Process(ctx, a, ingest.Request{Mode: ingest.ModeSnapshot, Scope: scope, Items: items})
+		require.NoError(t, err)
+		require.Empty(t, resp.Errors)
+		return resp
+	}
+	cluster, host := map[string]string{"cluster": "pve-a"}, map[string]string{"host": "app01"}
+	hv := node("hv-01", "node-uuid-1")
+	app := vm("app01", "vm-uuid-1", "node-uuid-1", 2)
+	seen := app
+	seen.Relationships = nil // the agent doesn't know its hypervisor
+
+	p := &reconcile.Processor{Store: st, StaleAfterRuns: 1}
+	id := send(p, collector, cluster, hv, app).Items[1].CIID
+	require.Equal(t, id, send(p, agent, host, seen).Items[0].CIID, "one CI, two sources")
+	status := func() string {
+		t.Helper()
+		ci, err := st.GetCI(ctx, id)
+		require.NoError(t, err)
+		return ci.Status
+	}
+	quietFor := func(d time.Duration) {
+		t.Helper()
+		tag, err := conn.Exec(ctx, `UPDATE ingest_presence SET last_seen = now() - $2 * interval '1 second'
+			WHERE ci_id = $1 AND source = 'agent'`, id, d.Seconds())
+		require.NoError(t, err)
+		require.EqualValues(t, 1, tag.RowsAffected())
+	}
+
+	assert.Zero(t, send(p, collector, cluster, hv).Counts.Stale, "the agent just reported it")
+	quietFor(35 * time.Hour)
+	assert.Zero(t, send(p, collector, cluster, hv).Counts.Stale, "a source that runs once a day still counts")
+	quietFor(37 * time.Hour)
+	forever := &reconcile.Processor{Store: st, StaleAfterRuns: 1, QuietAfter: -1}
+	assert.Zero(t, send(forever, collector, cluster, hv).Counts.Stale, "turned off: a quiet source counts forever")
+	assert.Equal(t, store.StatusActive, status())
+	assert.Equal(t, 1, send(p, collector, cluster, hv).Counts.Stale)
+	assert.Equal(t, store.StatusStale, status())
+
+	// The other way round nothing changes: silence alone is no reason. The
+	// agent is dead, but Proxmox still has the VM.
+	assert.Equal(t, 1, send(p, collector, cluster, hv, app).Counts.Revived)
+	assert.Zero(t, send(p, collector, cluster, hv, app).Counts.Stale)
+	assert.Equal(t, store.StatusActive, status())
 }
 
 // Every run leaves a record: succeeded, partial (some items failed) or, when

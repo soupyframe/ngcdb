@@ -37,7 +37,9 @@ recorded as the source of every change. The body has:
 - `scope`: string labels saying what the snapshot covers, for example `{"cluster": "pve-a"}`.
   A snapshot needs one. CIs this source reported for the same scope before but missed by
   several snapshots in a row (`NGCDB_STALE_AFTER_RUNS`, default 3) go `stale`, unless another
-  source (or scope) still reports them; then they go stale once that one stops too. If `ci_type` is
+  source (or scope) still reports them; then they go stale once that one stops too: its snapshots
+  miss them as well, or it has not reported them for `NGCDB_SOURCE_QUIET_AFTER` (default 36h; an
+  agent removed with its host sends no snapshot to miss it in). If `ci_type` is
   set, every item must be of that type.
 - `items`: one per observed CI, with its `type`, `identity` (candidate identity values, tried in
   the type's `identity_keys` order), `observed` attribute values, and `relationships` to other

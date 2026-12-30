@@ -36,6 +36,31 @@ the upgrade notes and the record.
   `ngcdb token create -name NAME -scopes collect -source proxmox,proxmox-backup`), put it
   in the collector's env file, restart the collector and revoke the old.
 - **Migration 30** adds the new scope to API tokens.
+- **A rebuilt host is the one in the inventory.** A host rebuilt under its
+  old name is a new CI, and until the old one went stale `GET
+  /api/inventory` gave Ansible the old one, with its old address. It now
+  gives the new one from the first snapshot that has it. Two machines that
+  share a name keep the one they had. The inventory's warnings name the CIs
+  concerned, by ID.
+- **A removed host goes stale even if it ran the agent.** The agent goes
+  with its host and never sends a snapshot without it, which kept the CI
+  `active`, and in the Ansible inventory, for good. A source now stops
+  counting once it has not reported the CI for 36 hours
+  (`NGCDB_SOURCE_QUIET_AFTER`; `0` for the old behaviour). After the
+  upgrade, expect hosts removed long ago to go stale on their collector's
+  next run. If a collector runs less than once a day, set it longer than
+  that interval first.
+- **`restore.sh` no longer touches the live database until the dump has
+  restored.** It used to drop the database first, so a damaged dump left
+  the server down with nothing to go back to. It now restores into a second
+  database while the server runs, swaps them when that has worked, and
+  keeps the replaced one until you drop it (`restore.sh -u NAME` puts it
+  back). It needs disk space for both.
+- **`backup.sh` reads the whole dump back**, not just its table of
+  contents, so a cut-off dump fails the backup. It also removes only old
+  dumps with its own label: the nightly run used to delete
+  `before-<version>` dumps, the way back from an upgrade, after 14 days.
+  Delete those yourself. Take both scripts from the release bundle.
 
 ## 1.0.0 (2026-12-18)
 

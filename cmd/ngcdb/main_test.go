@@ -33,6 +33,20 @@ func TestStaleAfterRuns(t *testing.T) {
 	}
 }
 
+func TestSourceQuietAfter(t *testing.T) {
+	for v, want := range map[string]time.Duration{
+		"": reconcile.DefaultQuietAfter, "12h": 12 * time.Hour, "2d": 48 * time.Hour, "0": 0,
+	} {
+		d, err := sourceQuietAfter(v)
+		require.NoError(t, err, v)
+		assert.Equal(t, want, d, v)
+	}
+	for _, bad := range []string{"30m", "-2d", "a day", "24"} {
+		_, err := sourceQuietAfter(bad)
+		assert.ErrorContains(t, err, "NGCDB_SOURCE_QUIET_AFTER", bad)
+	}
+}
+
 func TestFailureLease(t *testing.T) {
 	d, err := failureLease("")
 	require.NoError(t, err)
