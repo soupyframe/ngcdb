@@ -9,7 +9,7 @@
 // type in the browser, so a type's list opens as it was left.
 import type { ReactNode } from 'react';
 import { Time, scalarText } from '../format';
-import { keyLabel, propsOf, typeLabel, type CIType } from '../schema';
+import { keyLabel, listColumnsOf, propsOf, typeLabel, type CIType } from '../schema';
 import { Value } from '../ui/Value';
 import { StatusBadge } from '../ui/parts';
 import { effective, type CI } from '../ci/model';
@@ -46,22 +46,25 @@ export function attributeKeys(rows: CI[], type: CIType | undefined, typeByName: 
 }
 
 // defaultColumns are the ids the list shows unless asked otherwise:
-// environment and the type's identity keys when a listed CI has a value,
-// the type when the list mixes types, status, drift when a listed CI
-// drifts, and when it changed. Past six (with the name), Updated goes
-// first, then the second identity key.
+// environment and the type's own columns (x-ngcdb-columns, else its first
+// two identity keys) when a listed CI has a value, the type when the list
+// mixes types, status, drift when a listed CI drifts, and when it changed.
+// Past six (with the name), Updated goes first, then Drift if the type
+// chose its columns (the status cell has it then), else the second
+// identity key.
 export function defaultColumns(rows: CI[], type: CIType | undefined): string[] {
   const has = (k: string) => rows.some((c) => present(attr(c, k)));
   const ids: string[] = [];
   if (has('environment')) ids.push('environment');
   if (!type) ids.push('ci.type');
   ids.push('ci.status');
-  const ident = type ? (type.identity_keys || []).filter((k) => k !== 'name' && k !== 'environment' && has(k)).slice(0, 2) : [];
-  ids.push(...ident);
+  const chosen = listColumnsOf(type);
+  const ident = type && !chosen ? (type.identity_keys || []).filter((k) => k !== 'name' && k !== 'environment' && has(k)).slice(0, 2) : [];
+  ids.push(...(chosen || ident).filter((k) => k !== 'environment' && has(k)));
   if (rows.some((c) => (c.drift || []).length)) ids.push('ci.drift');
   ids.push('ci.updated');
-  const drop = ['ci.updated', ident[1]];
-  for (const d of drop) if (ids.length + 1 > MAX_COLUMNS && d) ids.splice(ids.indexOf(d), 1);
+  const drop = ['ci.updated', chosen ? 'ci.drift' : ident[1]];
+  for (const d of drop) if (ids.length + 1 > MAX_COLUMNS && d && ids.includes(d)) ids.splice(ids.indexOf(d), 1);
   return ids;
 }
 
@@ -75,6 +78,7 @@ export function columnLabel(id: string, typeByName: Map<string, CIType>, type: C
 
 // columns turns ids into the Explorer's columns, the name first.
 export function columns(ids: string[], typeByName: Map<string, CIType>, type: CIType | undefined): Column<CI>[] {
+  const drift = (c: CI) => ((c.drift || []).length ? <span className="r-tag r-tag-warn">{c.drift!.length} drift</span> : null);
   const out: Column<CI>[] = [{
     id: 'ci.name',
     label: 'Name',
@@ -86,10 +90,11 @@ export function columns(ids: string[], typeByName: Map<string, CIType>, type: CI
     let className: string | undefined;
     switch (id) {
       case 'ci.type': cell = (c) => typeLabel(typeByName.get(c.type), c.type); break;
-      case 'ci.status': cell = (c) => <StatusBadge status={c.status} />; className = 'r-col-status'; break;
+      // Drift shows under the status when it has no column of its own.
+      case 'ci.status': cell = (c) => <><StatusBadge status={c.status} />{ids.includes('ci.drift') ? null : <div>{drift(c)}</div>}</>; className = 'r-col-status'; break;
       case 'ci.owner': cell = (c) => c.owner || null; break;
       case 'ci.tags': cell = (c) => (c.tags || []).map((t) => <span key={t} className="r-tag">{t}</span>); break;
-      case 'ci.drift': cell = (c) => ((c.drift || []).length ? <span className="r-tag r-tag-warn">{c.drift!.length} drift</span> : null); break;
+      case 'ci.drift': cell = drift; break;
       case 'ci.updated': cell = (c) => <Time iso={c.updated_at} rel />; break;
       case 'ci.created': cell = (c) => <Time iso={c.created_at} rel />; break;
       default: cell = (c) => { const v = attr(c, id); return present(v) ? <Value v={v} p={propsOf(typeByName.get(c.type))[id]} /> : null; };

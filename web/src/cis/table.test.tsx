@@ -6,7 +6,7 @@ import type { Host } from '../host';
 import type { CIType } from '../schema';
 import type { CI } from '../ci/model';
 import { CIList } from './CIList';
-import { defaultColumns, nextSort, savedView, sortRows, toCSV } from './table';
+import { columns, defaultColumns, nextSort, savedView, sortRows, toCSV } from './table';
 
 const VM: CIType = {
   name: 'vm', identity_keys: ['smbios_uuid', 'fqdn'],
@@ -35,6 +35,31 @@ describe('table', () => {
   it('picks the default columns from the schema and the rows', () => {
     expect(defaultColumns(ROWS, VM)).toEqual(['environment', 'ci.status', 'fqdn', 'ci.updated']);
     expect(defaultColumns(ROWS, undefined)).toEqual(['environment', 'ci.type', 'ci.status', 'ci.updated']);
+  });
+
+  it('shows the columns the type chose instead of its identity keys', () => {
+    const chosen = { ...VM, attribute_schema: { ...VM.attribute_schema, 'x-ngcdb-columns': ['ips', 'role', 'os', 'gone'], properties: {
+      ...(VM.attribute_schema!.properties as Record<string, object>), ips: { type: 'array', items: { type: 'string', format: 'ipv4' } }, role: { type: 'string' }, os: { type: 'string' },
+    } } } as CIType;
+    const full = { environment: 'prod', smbios_uuid: 'aaaa', fqdn: 'app1.example.local', ips: ['192.0.2.11'], role: 'web', os: 'Debian 13' };
+    const calm = [ci('app1', full), ci('app2', { ips: ['192.0.2.12'] })];
+    expect(defaultColumns(calm, chosen)).toEqual(['environment', 'ci.status', 'ips', 'role', 'os']);
+    // One no listed CI has a value for gives its place to Updated.
+    expect(defaultColumns([calm[1]], chosen)).toEqual(['ci.status', 'ips', 'ci.updated']);
+
+    // Drift gets no column of its own when these fill the table: it is
+    // under the status then, and only there.
+    const drifting = [ci('app1', full, { drift: [{ key: 'os' }] as CI['drift'] })];
+    const ids = defaultColumns(drifting, chosen);
+    expect(ids).toEqual(['environment', 'ci.status', 'ips', 'role', 'os']);
+    const status = (shown: string[]) => {
+      const { container, unmount } = render(<>{columns(shown, new Map([['vm', chosen]]), chosen).find((c) => c.id === 'ci.status')!.cell(drifting[0])}</>);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect(status(ids)).toContain('1 drift');
+    expect(status([...ids, 'ci.drift'])).not.toContain('drift');
   });
 
   it('sorts numbers as numbers, names naturally, missing values last', () => {

@@ -1369,6 +1369,7 @@ ol.timeline.nested > li { padding-bottom: 10px; }
 /* React CI list (web/src/cis/): a narrow status column, and the preview
    pane with the CI page's relationship panel laid flat inside it. */
 .explorer td.r-col-status, .explorer th.r-col-status { width: 1%; white-space: nowrap; }
+.explorer td.r-col-status .r-tag { margin: 4px 0 0; }
 .r-pv-name { overflow-wrap: anywhere; }
 .r-pv-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 13px; }
 .r-pv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }

@@ -59,20 +59,28 @@ func bearer(r *http.Request) string {
 // server with the request's token; the write tools only for a token that
 // may write.
 func (s *Server) mcpServer(r *http.Request) *mcp.Server {
-	hc := &http.Client{Transport: inProcess{s}}
+	hc := &http.Client{Transport: inProcess{h: s, from: r}}
 	tok, _ := r.Context().Value(ctxKey{}).(store.Token)
 	return mcptools.NewServer(mcptools.NewClient("http://ngcdb.internal", bearer(r), hc),
 		mcptools.Options{Write: tok.HasScope(store.ScopeWrite)})
 }
 
 // inProcess is an http.RoundTripper that serves a request with a handler
-// in this process instead of over the network.
-type inProcess struct{ h http.Handler }
+// in this process instead of over the network, as coming from where the
+// request it is made for came from.
+type inProcess struct {
+	h    http.Handler
+	from *http.Request
+}
 
 func (t inProcess) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
 	if req.Body == nil {
-		req = req.Clone(req.Context())
 		req.Body = http.NoBody
+	}
+	req.RemoteAddr = t.from.RemoteAddr
+	if v := t.from.Header.Values("X-Forwarded-For"); len(v) > 0 {
+		req.Header["X-Forwarded-For"] = v
 	}
 	rec := httptest.NewRecorder()
 	t.h.ServeHTTP(rec, req)

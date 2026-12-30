@@ -58,7 +58,9 @@ Knowing these helps judge whether something is a vulnerability:
   pool, the version), no CI data. Block it at the public proxy
   (docs/deploy.md). The OpenTelemetry export, when configured, carries SQL
   statement text (values are bind parameters, not in the text), request
-  paths (with CI IDs), ingest scopes (agents' host names) and log lines; send it only to a collector you trust.
+  paths (with CI IDs), ingest scopes (agents' host names) and log lines
+  (with who made each request and from which address); send it only to a
+  collector you trust.
 - The server is meant to sit behind TLS (a reverse proxy or load
   balancer); it does not terminate TLS itself.
 - Everything a CMDB holds is sensitive to some degree (hostnames,

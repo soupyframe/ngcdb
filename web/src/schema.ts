@@ -128,6 +128,15 @@ export function impactModeKey(rt: RelType | undefined): string | null {
   return null;
 }
 
+// listColumnsOf are the attributes the type's list shows by default (its
+// top-level x-ngcdb-columns), or null when it doesn't say.
+export function listColumnsOf(t: CIType | undefined): string[] | null {
+  const c = schemaOf(t)['x-ngcdb-columns'];
+  if (!Array.isArray(c)) return null;
+  const props = propsOf(t);
+  return (c as unknown[]).filter((k): k is string => typeof k === 'string' && k in props);
+}
+
 // Facts on a CI page: the type's x-ngcdb-facts, else these.
 export const DEFAULT_FACTS = ['environment', 'placement', 'observed'];
 

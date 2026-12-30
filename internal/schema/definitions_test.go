@@ -168,6 +168,26 @@ func TestDriftVersion(t *testing.T) {
 	assert.ErrorContains(t, err, "needs a string property")
 }
 
+// At the top level x-ngcdb-columns is the type's list in the UI.
+func TestListColumns(t *testing.T) {
+	compile := func(cols string) error {
+		_, err := Compile("ci_type/x", json.RawMessage(`{"type":"object","x-ngcdb-columns":`+cols+`,"properties":{
+			"role":{"type":"string"},"os":{"type":"string"},"site":{"type":"string"},"fqdn":{"type":"string"}}}`))
+		return err
+	}
+	require.NoError(t, compile(`["role","os","site"]`))
+	for cols, want := range map[string]string{
+		`["role","pid"]`:              `"pid" is not one of the type's properties`,
+		`["role","role"]`:             `"role" is listed twice`,
+		`["role","os","site","fqdn"]`: "at most 3",
+		`[]`:                          "must list property names",
+		`"role"`:                      "must list property names",
+		`[1]`:                         "is not a property name",
+	} {
+		assert.ErrorContains(t, compile(cols), want, cols)
+	}
+}
+
 func TestColumns(t *testing.T) {
 	items := func(cols string) string {
 		return `{"type":"object","properties":{"svcs":{"type":"array","items":{"type":"object",

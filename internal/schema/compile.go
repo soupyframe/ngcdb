@@ -39,9 +39,11 @@ const (
 	// with an enum, or on an array's items with an enum. The stored value
 	// stays the enum value.
 	KeywordLabels = "x-ngcdb-labels"
-	// KeywordColumns, on the items of an array of objects, lists the
-	// item properties the UI shows as table columns, in order (stored
-	// schemas don't keep key order). Others are left out of the table.
+	// KeywordColumns lists the properties the UI shows as table columns,
+	// in order (stored schemas don't keep key order). On the items of an
+	// array of objects it is that table's columns, others left out; at
+	// the top level of a type's schema it is what the type's CI list
+	// shows by default, in place of the identity keys.
 	KeywordColumns = "x-ngcdb-columns"
 )
 
@@ -207,6 +209,7 @@ func Compile(id string, raw json.RawMessage) (*Compiled, error) {
 	if v, ok := obj[KeywordNameKeys]; ok {
 		errs = append(errs, checkNameKeys(id, v, out)...)
 	}
+	errs = append(errs, checkColumns(id, "the type's", obj, maxListColumns)...)
 	if v, ok := obj[KeywordFacts]; ok {
 		errs = append(errs, checkFacts(id, v, out)...)
 	}
@@ -255,7 +258,7 @@ func (p *Property) readExtensions(id string, pm map[string]any) []string {
 	errs = append(errs, checkLabels(id, p.Key, pm)...)
 	if items, ok := pm["items"].(map[string]any); ok {
 		errs = append(errs, checkLabels(id, p.Key+" items", items)...)
-		errs = append(errs, checkColumns(id, p.Key+" items", items)...)
+		errs = append(errs, checkColumns(fmt.Sprintf("%s: property %q", id, p.Key+" items"), "the items'", items, 0)...)
 	}
 	if v, ok := pm[KeywordSources]; ok {
 		var e []string
@@ -309,9 +312,15 @@ func checkLabels(id, where string, m map[string]any) []string {
 	return errs
 }
 
+// maxListColumns is how many of its own columns a type's list may have:
+// with the name, environment and status they are six, what fits beside the
+// preview at 1366 px.
+const maxListColumns = 3
+
 // checkColumns checks x-ngcdb-columns: a non-empty list of distinct
-// property names of the object schema m.
-func checkColumns(id, where string, m map[string]any) []string {
+// property names of the object schema m, at most max (0 for any number).
+// at is where m is, of whose properties they are ("the items'").
+func checkColumns(at, of string, m map[string]any, max int) []string {
 	v, ok := m[KeywordColumns]
 	if !ok {
 		return nil
@@ -319,19 +328,22 @@ func checkColumns(id, where string, m map[string]any) []string {
 	list, ok := v.([]any)
 	props, _ := m["properties"].(map[string]any)
 	if !ok || len(list) == 0 || props == nil {
-		return []string{fmt.Sprintf("%s: property %q: %s must list property names of the items (which need properties)", id, where, KeywordColumns)}
+		return []string{fmt.Sprintf("%s: %s must list property names, out of %s properties", at, KeywordColumns, of)}
 	}
 	var errs []string
+	if max > 0 && len(list) > max {
+		errs = append(errs, fmt.Sprintf("%s: %s may list at most %d properties", at, KeywordColumns, max))
+	}
 	seen := map[string]bool{}
 	for _, c := range list {
 		s, ok := c.(string)
 		switch {
 		case !ok:
-			errs = append(errs, fmt.Sprintf("%s: property %q: %s: %v is not a property name", id, where, KeywordColumns, c))
+			errs = append(errs, fmt.Sprintf("%s: %s: %v is not a property name", at, KeywordColumns, c))
 		case props[s] == nil:
-			errs = append(errs, fmt.Sprintf("%s: property %q: %s: %q is not one of the items' properties", id, where, KeywordColumns, s))
+			errs = append(errs, fmt.Sprintf("%s: %s: %q is not one of %s properties", at, KeywordColumns, s, of))
 		case seen[s]:
-			errs = append(errs, fmt.Sprintf("%s: property %q: %s: %q is listed twice", id, where, KeywordColumns, s))
+			errs = append(errs, fmt.Sprintf("%s: %s: %q is listed twice", at, KeywordColumns, s))
 		}
 		seen[s] = true
 	}

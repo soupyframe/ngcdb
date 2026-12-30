@@ -183,7 +183,8 @@ var tracer = otel.Tracer(telemetry.Scope)
 
 // ServeHTTP serves a request in a span of its own (continuing the caller's
 // trace if it sent a traceparent header), then records its duration by
-// route and logs it. Probes and metric scrapes are served bare.
+// route and logs it, with who made it and from where (accesslog.go).
+// Probes and metric scrapes are served bare.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	if path == "/healthz" || path == "/readyz" || path == "/metrics" {
@@ -199,6 +200,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	))
 	defer span.End()
 	ctx, queries := telemetry.WithQueryStats(ctx)
+	from := &caller{}
+	ctx = context.WithValue(ctx, callerKey{}, from)
 	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	r.Body = http.MaxBytesReader(sw, r.Body, maxBody)
 	routed := unversioned(r.WithContext(ctx))
@@ -229,7 +232,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		span.SetStatus(codes.Error, http.StatusText(sw.status))
 	}
 	telemetry.RecordRequest(ctx, r.Method, route, sw.status, dur)
-	s.log.InfoContext(ctx, "http", "method", r.Method, "path", path, "status", sw.status, "dur_ms", dur.Milliseconds())
+	s.log.LogAttrs(ctx, slog.LevelInfo, "http", append([]slog.Attr{
+		slog.String("method", r.Method), slog.String("path", path),
+		slog.Int("status", sw.status), slog.Int64("dur_ms", dur.Milliseconds()),
+	}, callerAttrs(r, from)...)...)
 }
 
 // APIVersion is the version prefix of the REST API: /api/v1/… is the
@@ -382,6 +388,7 @@ func (s *Server) authorize(allow func(store.Token, *http.Request) string, next h
 				return
 			}
 			key = "token:" + tok.ID
+			setCaller(ctx, store.TokenActorPrefix+tok.Name)
 		} else {
 			sess, ok, err := s.sessionFrom(r)
 			if err != nil {
@@ -393,6 +400,7 @@ func (s *Server) authorize(allow func(store.Token, *http.Request) string, next h
 				writeError(w, http.StatusUnauthorized, "missing bearer token", nil)
 				return
 			}
+			setCaller(ctx, store.UserActorPrefix+sess.User.Handle)
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 				if err := s.oidc.cop.Check(r); err != nil {
 					writeError(w, http.StatusForbidden, "cross-origin request refused", nil)
