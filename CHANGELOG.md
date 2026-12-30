@@ -27,6 +27,18 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **`restore.sh` no longer touches the live database until the dump has
+  restored.** It used to drop the database first, so a damaged dump left
+  the server down with nothing to go back to. It now restores into a second
+  database while the server runs, swaps them when that has worked, and
+  keeps the replaced one until you drop it (`restore.sh -u NAME` puts it
+  back). It needs disk space for both.
+- **`backup.sh` reads the whole dump back**, not just its table of
+  contents, so a cut-off dump fails the backup. It also removes only old
+  dumps with its own label: the nightly run used to delete
+  `before-<version>` dumps, the way back from an upgrade, after 14 days.
+  Delete those yourself. Take both scripts from the release bundle.
+
 ## 1.0.0 (2026-12-18)
 
 The first stable release: from here the API (`/api/v1`), the ingest and
