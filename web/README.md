@@ -79,10 +79,11 @@ The skin is "clean console" (`ui/style.css` tokens).
   snapshot of up to 5000 CIs (`host.cis()`; past that the server narrows
   by type and status), and a preview of the selected one. By default at
   most six columns, chosen by the schema and the rows: name (a link, with
-  the owner), environment and up to two identity keys when a listed CI has
-  a value, type when the list mixes types, status in a narrow column,
-  drift when a listed CI drifts, and when it changed (dropped first past
-  six). Columns adds or removes any CI field (`ci.owner`, `ci.tags`, …) or
+  the owner), environment and the type's own columns (`x-ngcdb-columns`,
+  else up to two identity keys) when a listed CI has a value, type when
+  the list mixes types, status in a narrow column, drift when a listed CI
+  drifts (under the status when it has no column), and when it changed
+  (dropped first past six). Columns adds or removes any CI field (`ci.owner`, `ci.tags`, …) or
   attribute of the listed types (those with a value first); a heading
   sorts (ascending, descending, back to by name; numbers as numbers,
   missing values last); Export CSV saves the listed CIs with those

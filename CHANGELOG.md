@@ -36,6 +36,14 @@ the upgrade notes and the record.
   (`forwarded_for`), refused requests included
   ([docs/deploy.md](docs/deploy.md), "Who asked what"). If you export logs
   over OpenTelemetry, they carry this too.
+- **The VM list shows IP addresses, role and OS**, not the SMBIOS UUID and
+  MAC address. A type now chooses its list's columns with
+  `x-ngcdb-columns` at the top level of its schema
+  ([docs/schema-keywords.md](docs/schema-keywords.md)); types without it
+  keep theirs, and so does a list whose columns you changed yourself. A
+  drift count shows under the status when the list has no Drift column.
+  Apply the schema pack to get the VM columns; if you keep your own `vm`
+  type, add the line to it.
 - **Shut someone out at once.** Administrators get a People page: who has
   signed in, what their session lets them do, and two actions, signing
   them out everywhere and disabling them. Until now a person who left

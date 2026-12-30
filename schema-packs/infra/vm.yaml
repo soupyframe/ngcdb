@@ -20,6 +20,8 @@ attribute_schema:
   x-ngcdb-sources: [proxmox, agent, ansible-facts]
   # The tiles under the name on a CI's page, in order.
   x-ngcdb-facts: [environment, placement, ip_addresses, observed]
+  # The VM list's own columns, in order, in place of the identity keys.
+  x-ngcdb-columns: [ip_addresses, role, os]
   properties:
     fqdn:
       type: string
