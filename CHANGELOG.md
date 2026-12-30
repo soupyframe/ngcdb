@@ -27,6 +27,16 @@ the upgrade notes and the record.
 
 ## Unreleased
 
+- **Tokens for collectors.** A new token scope, `collect`, sends one
+  collector's data for every cluster or subscription, and Azure's
+  subnets, and nothing else. The docs told you to give collectors a read and write
+  token, which can also change config contexts and intended values, so the
+  variables Ansible gets for every host. Those tokens keep working; to
+  replace one, make a collector token (Collector on the Tokens page, or
+  `ngcdb token create -name NAME -scopes collect -source proxmox,proxmox-backup`), put it
+  in the collector's env file, restart the collector and revoke the old.
+- **Migration 30** adds the new scope to API tokens.
+
 ## 1.0.0 (2026-12-18)
 
 The first stable release: from here the API (`/api/v1`), the ingest and

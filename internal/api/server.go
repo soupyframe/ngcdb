@@ -296,6 +296,8 @@ func allowReadWrite(tok store.Token, r *http.Request) string {
 	switch {
 	case tok.HasScope(store.ScopeIngest) && tok.Grant != nil:
 		return "an ingest token can only POST /api/ingest/" + tok.Grant.Source + " (and scan what its host is assigned)"
+	case tok.HasScope(store.ScopeCollect) && tok.Grant != nil:
+		return "a collect token can only POST /api/ingest/{source} and PUT /api/managed-prefixes/{source}, for the source " + strings.Join(tok.Grant.Sources(), " or ")
 	case tok.HasScope(store.ScopeEnrol):
 		return "an enrol token can only POST /api/enrol"
 	case tok.HasScope(store.ScopeReport) && tok.Grant != nil:
@@ -306,16 +308,27 @@ func allowReadWrite(tok store.Token, r *http.Request) string {
 	return fmt.Sprintf("token lacks the %q scope", need)
 }
 
-// allowIngest lets write tokens send any source, and an ingest token its
-// own source; postIngest checks the rest of an ingest token's grant.
+// allowIngest lets write tokens send any source, and an ingest or collect
+// token its own source; postIngest checks the rest of the grant.
 func allowIngest(tok store.Token, r *http.Request) string {
-	if tok.HasScope(store.ScopeIngest) && tok.Grant != nil {
-		if src := r.PathValue("source"); src != tok.Grant.Source {
-			return fmt.Sprintf("token may only send source %q, not %q", tok.Grant.Source, src)
-		}
-		return ""
+	if (tok.HasScope(store.ScopeIngest) || tok.HasScope(store.ScopeCollect)) && tok.Grant != nil {
+		return ownSource(tok, r)
 	}
 	return allowReadWrite(tok, r)
+}
+
+// allowCollect lets write tokens write for any source, and a collect token
+// for its own.
+func allowCollect(tok store.Token, r *http.Request) string {
+	if tok.HasScope(store.ScopeCollect) && tok.Grant != nil {
+		return ownSource(tok, r)
+	}
+	return allowReadWrite(tok, r)
+}
+
+// ownSource refuses a path's {source} that isn't one of the token's.
+func ownSource(tok store.Token, r *http.Request) string {
+	return tok.Grant.CheckSource(r.PathValue("source"))
 }
 
 // allowEnrol takes enrolment tokens only.

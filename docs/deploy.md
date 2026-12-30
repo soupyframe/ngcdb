@@ -466,8 +466,12 @@ part of the server: a cloud credential is in the collector's container only,
 and a slow or failing cloud API never touches the server. A larger
 deployment can still run them on their own hosts from the release binaries.
 
-1. Make a write token for the collector (Tokens page, or
-   `docker compose exec server ngcdb token create -name collect-azure -scopes read,write`).
+1. Make a token for the collector: Collector on the Tokens page, with the
+   source `azure` (for Proxmox, `proxmox,proxmox-backup`), or
+   `docker compose exec server ngcdb token create -name collect-azure -scopes collect -source azure`.
+   It can send what that collector sees and nothing else. Don't give a
+   collector a read and write token: that one can also change the variables
+   Ansible gets for every host.
 2. Copy `collect-azure.env.example` (or `collect-proxmox.env.example`) to
    `collect-azure.env` beside `docker-compose.yml`, `chmod 600` it, and fill
    it in: the service principal (or the clusters and their token secrets)
@@ -555,7 +559,7 @@ Not the proxy's network: nothing routes to a collector, it only calls out.
 | `service "collect-azure" has neither an image nor a build context specified` | `docker-compose.yml` predates the collectors (0.1.33 or earlier), so the override's `collect-azure` is the whole service | take `docker-compose.yml` from the release bundle |
 | `dial tcp: lookup server on 127.0.0.11:53: server misbehaving` (or `no such host`) | the collector shares no network with the server | add the server's internal network to the collector ("Networks"), then `docker compose up -d collect-azure` |
 | `unknown CI type "storage_account"` | the schema isn't applied yet | apply it on the Types page; the next try, within minutes, sends |
-| `401` or `403` on `/api/ingest/azure` | `NGCDB_TOKEN` is missing, revoked or read-only | make a write token and put it in the collector's env file |
+| `401` or `403` on `/api/ingest/azure` | `NGCDB_TOKEN` is missing, revoked or for another source | make a collector token for this source and put it in the collector's env file |
 | `AADSTS7000215` / `AADSTS700016` | the client secret is wrong or expired, or the client ID is | fix `AZURE_CLIENT_SECRET` / `AZURE_CLIENT_ID` |
 | `no subscriptions to collect` | the service principal has no role on any subscription | give it Reader (cmd/collect-azure/README.md) |
 

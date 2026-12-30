@@ -253,8 +253,12 @@ go in `PVE_CLUSTERS`, separated by `;` or newlines.
 Create the ngcdb token on the server:
 
 ```bash
-ngcdb token create -name collector-proxmox -scopes read,write
+ngcdb token create -name collector-proxmox -scopes collect -source proxmox,proxmox-backup
 ```
+
+It can send this collector's data, for every cluster, and nothing else. The
+two sources are the VMs and nodes, and their backups; if you change `-source`
+or `-backup-source`, name those instead.
 
 ## Running it
 

@@ -47,6 +47,9 @@ describe('model', () => {
     expect(accessLabel({ ...BOB, scopes: ['write'] })).toBe('Write only');
     expect([ME, OLD, GONE].map((t) => statusOf(t))).toEqual(['active', 'expired', 'revoked']);
     expect(grantText(HOST1.grant)).toBe('agent · host=app01 · vm');
+    const collector = { ...HOST1, scopes: ['collect'], grant: { source: 'proxmox', more_sources: ['proxmox-backup'], types: null } };
+    expect(accessLabel(collector)).toBe('Collector');
+    expect(grantText(collector.grant)).toBe('proxmox, proxmox-backup');
     expect(expiryOptions('admin').some(([d]) => d === 0)).toBe(false);
     expect(expiryOptions('read').some(([d]) => d === 0)).toBe(true);
   });
@@ -189,6 +192,25 @@ describe('TokenForm', () => {
     expect(body(api)).toEqual({
       name: 'agent:app01', scopes: ['ingest'], source: 'ui',
       grant: { source: 'agent', scope: { host: 'app01' }, types: ['vm'] },
+    });
+  });
+
+  it('asks a collector token for its sources only', async () => {
+    const { host, api } = hostFor('', async () => ({ ...HOST1, secret: 'ngcdb_z' }));
+    render(<TokenFormPage host={host} />);
+    fireEvent.change(screen.getByLabelText('Access'), { target: { value: 'collect' } });
+    expect((screen.getByLabelText('Expires after') as HTMLSelectElement).value).toBe('0');
+    expect(screen.queryByLabelText('Scope')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'collect-proxmox' } });
+    create();
+    expect(await screen.findByText('required')).toBeTruthy();
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Sources'), { target: { value: 'proxmox, proxmox-backup' } });
+    create();
+    await screen.findByLabelText('Secret');
+    expect(body(api)).toEqual({
+      name: 'collect-proxmox', scopes: ['collect'], source: 'ui',
+      grant: { source: 'proxmox', more_sources: ['proxmox-backup'] },
     });
   });
 

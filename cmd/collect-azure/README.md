@@ -301,15 +301,15 @@ collect-azure -env-file /etc/ngcdb/azure.env            # send them
 | `-dry-run` | | print the requests as JSON instead of sending |
 | `-every` | `0` (once) | keep running, once per interval (at least `1m`); a failed run is tried again after a minute, then doubling |
 
-The ngcdb token needs `write`: the subnets go to
-`PUT /api/v1/managed-prefixes/azure`, which a narrow `ingest` token can't
-call, and the collector sends one scope per subscription (and one per
-tenant with `-entra`), while an ingest token has one fixed scope. With an
-ingest token (`ngcdb token create -scopes ingest -source azure -types …`,
-types `vm,app_service_site,app_service_plan,aks_cluster,storage_account,azure_sql_server,cosmosdb_account,database,logic_app_workflow,api_connection,api_management_service,api_management_api,servicebus_namespace,servicebus_entity,event_grid_topic`,
-ingest scope `subscription=<id>`) the CIs of that one subscription still
-arrive (run it with `-subscription <id>`, without `-entra`), but every run
-logs the prefixes as failed and exits 1.
+Give it an ngcdb token of its own, made for collectors (Collector on the
+Tokens page, or on the server):
+
+```bash
+ngcdb token create -name collect-azure -scopes collect -source azure
+```
+
+It can send this collector's CIs, for every subscription and tenant, and its
+subnets (`PUT /api/v1/managed-prefixes/azure`), and nothing else.
 
 Apply the infra schema pack first: it holds the Azure types in
 `schema-packs/infra/azure`.

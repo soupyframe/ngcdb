@@ -33,7 +33,7 @@ const adminToken = "ngcdb_collect_proxmox_test_token_not_secret"
 type ngcdbEnv struct {
 	t     *testing.T
 	url   string
-	token string // write token "collector"
+	token string // the collector's own token, as the docs say to make it
 	dsn   string
 }
 
@@ -44,7 +44,8 @@ func newNgcdb(t *testing.T) *ngcdbEnv {
 	_, err := st.EnsureBootstrapToken(ctx, adminToken)
 	require.NoError(t, err)
 	a := store.Actor{Name: "token:admin", Source: "api"}
-	token, err := st.CreateToken(ctx, a, "collector", "", []string{store.ScopeRead, store.ScopeWrite})
+	token, err := st.IssueToken(ctx, a, store.TokenSpec{Name: "collector", Scopes: []string{store.ScopeCollect},
+		Grant: &store.Grant{Source: "proxmox", MoreSources: []string{"proxmox-backup"}}})
 	require.NoError(t, err)
 
 	pack, err := schema.LoadPaths(filepath.Join("..", "..", "schema-packs", "infra"))
